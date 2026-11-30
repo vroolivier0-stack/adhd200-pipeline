@@ -115,7 +115,7 @@ def monitor():
             rows=conn.execute("SELECT * FROM (SELECT DISTINCT ON (i.subject) i.subject,i.features,b.created_at FROM items i JOIN batches b ON b.id=i.batch_id WHERE i.status='predicted' AND i.cohort!='synthetic' ORDER BY i.subject,b.created_at DESC) s ORDER BY created_at DESC LIMIT 100").fetchall()
             labels=conn.execute("SELECT * FROM (SELECT DISTINCT ON (i.subject) i.subject,i.site,l.target,p.score,p.created_at FROM predictions p JOIN items i ON i.id=p.item_id JOIN labels l ON l.item_id=i.id WHERE p.version=%s AND i.cohort!='synthetic' ORDER BY i.subject,p.created_at DESC) s ORDER BY created_at DESC LIMIT 100",(current['champion'],)).fetchall()
             new=conn.execute("SELECT DISTINCT ON (i.subject) i.subject,i.site,i.prepared_ref,i.prepared_sha,i.recipe,l.target FROM items i JOIN labels l ON i.id=l.item_id WHERE l.purpose='new_training' AND i.cohort='new_labeled' AND i.prepared_ref IS NOT NULL ORDER BY i.subject,i.id").fetchall()
-        report={'version':current['champion'],'subjects':len(rows),'input_drift':None,'performance':None};detected=False
+        report={'version':current['champion'],'subjects':len(rows),'input_drift':None,'performance':None,'validation_auc':manifest['validation']['roc_auc'],'labeled_subjects':len(labels)};detected=False
         if len(rows)>=policy['minimum_monitoring_subjects']:
             values=np.asarray([[r['features'][k] for k in keys] for r in rows]);shift=np.abs(values.mean(0)-reference['mean'])/np.maximum(reference['std'],1e-4)
             detected=bool(np.any(shift>policy['standardized_shift_threshold']));report.update(input_drift=detected,standardized_shifts=shift.tolist())
@@ -145,7 +145,8 @@ def worker():
         with db() as conn:
             # L'envoi d'un paquet vers Kaggle peut durer : délai de reprise plus long pour cette tâche seulement.
             conn.execute("UPDATE jobs SET status=CASE WHEN attempts>=3 THEN 'failed' ELSE 'queued' END WHERE status='running' AND lease_at<now()-CASE WHEN kind='submit_training' THEN interval '4 hours' ELSE interval '30 minutes' END")
-            job=conn.execute("SELECT * FROM jobs WHERE status='queued' AND attempts<3 ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1").fetchone()
+            # Les tâches « drift_report » sont prises par l'exécutant d'Evidently, dans sa propre boîte.
+            job=conn.execute("SELECT * FROM jobs WHERE status='queued' AND attempts<3 AND kind!='drift_report' ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1").fetchone()
             if job:conn.execute("UPDATE jobs SET status='running',attempts=attempts+1,lease_at=now() WHERE id=%s",(job['id'],))
         if not job:time.sleep(2);continue
         start=time.monotonic()

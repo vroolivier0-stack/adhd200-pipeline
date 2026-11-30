@@ -223,6 +223,24 @@ class AutomationTests(unittest.TestCase):
         self.assertTrue(applied["catalog_challenger_selected"])
         self.assertTrue(rules.canary_should_start(applied))
 
+    def test_evidently_runs_daily_in_its_own_container_without_human(self):
+        import pandas as pd
+        from adhd import drift_report
+        compose = yaml.safe_load((ROOT / "compose.yaml").read_text())
+        service = compose["services"]["drift-report"]
+        self.assertNotIn("profiles", service)                          # démarre avec le reste, plus de commande manuelle
+        self.assertEqual(service["command"][-1], "worker")
+        self.assertEqual(service["restart"], "unless-stopped")
+        dag = (ROOT / "dags/pipeline.py").read_text()
+        self.assertIn("def drift_report()", dag)
+        self.assertIn("'kind':'drift_report'", dag)
+        flow = (ROOT / "adhd/flow.py").read_text()
+        self.assertIn("kind!='drift_report'", flow)                     # le worker principal ne prend pas ces tâches
+        few = pd.DataFrame([["KKI", .1, .2, .3, .4]], columns=["hopital", *drift_report.COLUMNS])
+        with patch.object(drift_report, "reference_table", return_value=few), \
+             patch.object(drift_report, "current_table", return_value=few):
+            self.assertEqual(drift_report.main()["status"], "not_enough_images")   # pas d'échec, on attend
+
 
 if __name__ == "__main__":
     unittest.main()

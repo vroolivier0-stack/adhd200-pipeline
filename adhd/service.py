@@ -54,7 +54,7 @@ class Predict(Strict):
     ids:list[str]=Field(min_length=1,max_length=4)
 class Job(Strict):
     key:str=Field(min_length=1,max_length=150)
-    kind:Literal['collect','prepare','predict','monitor','automate']
+    kind:Literal['collect','prepare','predict','monitor','automate','drift_report']
     payload:dict=Field(default_factory=dict)
 class Label(Strict):
     item_id:str=Field(pattern='^[0-9a-f]{64}$')

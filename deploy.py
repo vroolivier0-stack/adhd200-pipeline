@@ -87,7 +87,8 @@ def install(target,data):
             raise
     if (target/'.git').is_dir():
         subprocess.run(['git','read-tree','--empty'],cwd=target,check=True);subprocess.run(['git','add','-A'],cwd=target,check=True)
-    compose(target,'up','-d');compose(target,'ps')
+    # --build : reconstruire aussi la boîte d'Evidently si son code a changé.
+    compose(target,'up','-d','--build');compose(target,'ps')
     print('Ancien projet archivé :',archive);print('API http://localhost:8000/docs | Streamlit http://localhost:8501 | Airflow http://localhost:8080')
     print('Services lancés ; modèle réel absent avant Kaggle. Aucun transfert ni push réalisé.')
 def main():

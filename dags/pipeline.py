@@ -43,4 +43,10 @@ with DAG('adhd_monitoring',schedule='*/5 * * * *',start_date=datetime(2026,1,1,t
     def monitor():
         call('/watchdog',{})
         return execute('monitor',{})
+    @task
+    def drift_report():
+        # Evidently une fois par jour : la clé du jour crée une seule tâche ; l'exécutant d'Evidently la prend.
+        day=datetime.now(timezone.utc).date().isoformat()
+        return call('/jobs',{'key':'evidently_'+day,'kind':'drift_report'})
     automate()>>monitor()
+    drift_report()

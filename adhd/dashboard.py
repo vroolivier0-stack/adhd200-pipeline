@@ -26,6 +26,8 @@ ALERTS = {
     'training_timeout': 'entraînement Kaggle trop long : considéré en échec',
     'automatic_deploy_refused': 'nouvelle version du registre refusée au déploiement : modèle servi conservé',
     'holdout_inputs_missing': 'évaluation sur les tests impossible : rapport des tests introuvable',
+    'evidently_drift': 'rapport Evidently du jour : dérive des images reçues',
+    'deployment_strategy_failed': 'canary / A/B testing : étape automatique en échec',
 }
 STAGES = {'requested': 'demandé', 'submitted': 'envoyé à Kaggle', 'completed': 'terminé : nouvelle version au registre',
           'timeout': 'délai dépassé', 'failed': 'échec de l’envoi'}
@@ -271,6 +273,14 @@ with supervision:
             st.error(f"Contrôle du {when(last['created_at'])} : les images reçues diffèrent de celles de l’entraînement.")
         else:
             st.success(f"Contrôle du {when(last['created_at'])} : pas de dérive détectée sur {body.get('subjects')} patient(s).")
+        performance = (body.get('performance') or {}).get('global') or {}
+        if performance.get('roc_auc') is not None:
+            auc, reference = performance['roc_auc'], body.get('validation_auc')
+            text = (f"Performance du champion sur {body.get('labeled_subjects', '—')} patient(s) diagnostiqué(s) : "
+                    f"AUC {auc:.3f} (validation : {reference:.3f}).")
+            (st.error if reference is not None and auc < reference - 0.10 else st.success)(text)
+        else:
+            st.info('Performance : pas encore assez de patients diagnostiqués (5 témoins et 5 ADHD minimum).')
         if body.get('limit'):
             st.caption(body['limit'])
     else:
@@ -285,7 +295,7 @@ with supervision:
         st.caption('Images reçues par hôpital : ' + ', '.join(f"{k} {v}" for k, v in evidently['current_by_hospital'].items())
                    + f". Fichier : reports/compact/evidently/{evidently['html']}. " + evidently['limit'])
     else:
-        st.info('Aucun rapport Evidently. Commande : docker compose --profile monitoring run --rm drift-report')
+        st.info('Aucun rapport Evidently pour l’instant : il est produit automatiquement une fois par jour (au moins 5 images reçues).')
     costs = report.get('costs')
     if costs:
         st.subheader('Durées mesurées et coûts estimés')

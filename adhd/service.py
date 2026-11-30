@@ -98,10 +98,14 @@ def predict(body:Predict):
                     model,manifest=load(version)
                     with torch.inference_mode():scores=torch.sigmoid(model(torch.from_numpy(np.stack([a for _,a in items])).unsqueeze(1))).tolist()
                     if not all(math.isfinite(v) and 0<=v<=1 for v in scores):raise ValueError('Score invalide')
+                    from .rules import out_of_distribution
                     with db() as conn:
                         for (item,_),score in zip(items,scores,strict=True):
-                            conn.execute('INSERT INTO predictions(item_id,version,score,route) VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING',(item['id'],version,score,way))
-                            results.append({'item_id':item['id'],'version':version,'score':score,'decision':int(score>=manifest['threshold']),'route':way,'research_only':True})
+                            # Garde-fou : une image très différente de l'entraînement reçoit un score, mais marqué « hors distribution ».
+                            ood,z=out_of_distribution(item['features'],manifest['reference'],settings()['ood_z_threshold']) if item.get('features') else (False,0.0)
+                            conn.execute('INSERT INTO predictions(item_id,version,score,route,out_of_distribution) VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING',(item['id'],version,score,way,ood))
+                            results.append({'item_id':item['id'],'version':version,'score':score,'decision':int(score>=manifest['threshold']),'route':way,'research_only':True,'out_of_distribution':ood,'max_standardized_shift':round(z,2),
+                                            **({'warning':'Image très différente des images d’entraînement : score peu fiable.'} if ood else {})})
                     event('serving',{'version':version,'route':way,'success':True,'seconds':time.monotonic()-start,'images':len(items)})
                 except Exception:
                     event('serving',{'version':version,'route':way,'success':False,'seconds':time.monotonic()-start,'images':len(items)});raise
@@ -122,15 +126,30 @@ def explain(body:Predict):
         import torch
         _,array=get_item(body.ids[0]);version,_=route(body.ids[0],state())
         with lock:
-            model,_=load(version);image=torch.from_numpy(array.copy()).unsqueeze(0).unsqueeze(0).requires_grad_(True)
-            grad=torch.autograd.grad(model(image).sum(),image)[0];importance=(grad*image).abs().detach().numpy()[0,0]
-            if not np.isfinite(importance).all():raise ValueError('Explication invalide')
-            importance/=max(float(importance.max()),1e-12)
-        return {'version':version,'method':'absolute_gradient_times_input','planes':[np.take(importance,64,axis=i)[::4,::4].tolist() for i in range(3)],
-                # Pour l'affichage : la coupe du cerveau et la sensibilité au même format (64 x 64), à superposer.
-                'anatomy':[np.take(array,64,axis=i)[::2,::2].tolist() for i in range(3)],'heat':[np.take(importance,64,axis=i)[::2,::2].tolist() for i in range(3)],
-                'limit':'Sensibilité locale, pas de preuve causale ou médicale.'}
+            model,_=load(version);return {'version':version,**explanation(model,array)}
     finally:pending.release()
+def explanation(model,array):
+    """Carte de sensibilité (gradient × entrée) : utilisée à la demande et automatiquement pour chaque champion."""
+    import numpy as np
+    import torch
+    image=torch.from_numpy(array.copy()).unsqueeze(0).unsqueeze(0).requires_grad_(True)
+    grad=torch.autograd.grad(model(image).sum(),image)[0];importance=(grad*image).abs().detach().numpy()[0,0]
+    if not np.isfinite(importance).all():raise ValueError('Explication invalide')
+    importance/=max(float(importance.max()),1e-12)
+    return {'method':'absolute_gradient_times_input','planes':[np.take(importance,64,axis=i)[::4,::4].tolist() for i in range(3)],
+            # Pour l'affichage : la coupe du cerveau et la sensibilité au même format (64 x 64), à superposer.
+            'anatomy':[np.take(array,64,axis=i)[::2,::2].tolist() for i in range(3)],'heat':[np.take(importance,64,axis=i)[::2,::2].tolist() for i in range(3)],
+            'limit':'Sensibilité locale, pas de preuve causale ou médicale.'}
+@app.get('/explanations',dependencies=[Depends(reader)])
+def explanations():
+    """Explications produites automatiquement pour le champion actuel, et constats de risques."""
+    champion=state().get('champion')
+    if not champion:raise HTTPException(404,'Aucun champion')
+    folder=root()/'reports/compact'
+    def optional(path):
+        try:return read(path)
+        except (OSError,ValueError):return None
+    return {'explanations':optional(folder/'explanations'/(champion[:16]+'.json')),'risks':optional(folder/('risks_'+champion[:16]+'.json'))}
 @app.post('/jobs',dependencies=[Depends(admin)])
 def enqueue(body:Job):
     import json

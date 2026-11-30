@@ -29,6 +29,7 @@ ALERTS = {
     'evidently_drift': 'rapport Evidently du jour : dérive des images reçues',
     'deployment_strategy_failed': 'canary / A/B testing : étape automatique en échec',
     'budget_limit': 'entraînement non lancé : quota GPU de la semaine ou budget du mois atteint',
+    'bias_risk': 'biais : le champion se trompe nettement plus dans un hôpital (voir onglet Explication)',
 }
 STAGES = {'requested': 'demandé', 'submitted': 'envoyé à Kaggle', 'completed': 'terminé : nouvelle version au registre',
           'timeout': 'délai dépassé', 'failed': 'échec de l’envoi'}
@@ -124,7 +125,11 @@ with results:
             'Position': 'au-dessus du seuil' if row['score'] >= ((versions.get(row['version']) or {}).get('threshold') or 0.5) else 'sous le seuil',
             'Modèle': model_name(row['version'], versions),
             'Parcours': {'champion': 'champion', 'canary': 'challenger (essai progressif)'}.get(row['route'], row['route']),
+            'Fiabilité': 'hors distribution : score peu fiable' if row.get('out_of_distribution') else 'image comparable à l’entraînement',
         } for row in predictions]), hide_index=True)
+        flagged = sum(1 for row in predictions if row.get('out_of_distribution'))
+        st.caption(f"{flagged} prédiction(s) marquée(s) « hors distribution » : le modèle répond toujours, "
+                   'mais ces images diffèrent trop de celles de l’entraînement (garde-fou automatique).')
         st.subheader('Répartition des scores')
         scores = pd.Series([row['score'] for row in predictions])
         bins = pd.cut(scores, bins=[i / 10 for i in range(11)], include_lowest=True).value_counts().sort_index()
@@ -321,6 +326,32 @@ with supervision:
 
 with explanation:
     st.caption('Quelles zones de l’image ont le plus pesé dans le score ? En rouge : les plus influentes.')
+    try:
+        automatic = http('/explanations')
+    except Exception:
+        automatic = {}
+    risks = (automatic or {}).get('risks')
+    st.subheader('Risques du champion (contrôlés automatiquement)')
+    if risks:
+        if risks['bias_findings']:
+            st.dataframe(pd.DataFrame([{
+                'Groupe de test': f['group'], 'Hôpital': f['site'],
+                'Mesure': {'specificity': 'spécificité (témoins bien reconnus)', 'sensitivity': 'sensibilité (ADHD bien reconnus)'}[f['measure']],
+                'Valeur': f['value'], 'Minimum': f['minimum'], 'Patients': f['patients'],
+            } for f in risks['bias_findings']]), hide_index=True)
+        else:
+            st.success('Aucun biais marqué par hôpital sur les tests réservés.')
+        st.caption(f"Garde-fou : {risks['out_of_distribution_guard']}. Hallucinations : {risks['hallucinations']}. Usage : {risks['usage']}.")
+    else:
+        st.info('Fiche de risques en attente : elle est produite seule pour chaque champion (tests réservés, biais par hôpital).')
+    stored = ((automatic or {}).get('explanations') or {}).get('items') or []
+    if stored:
+        st.subheader('Explication automatique du champion')
+        first = stored[0]
+        for column, name, anatomy, heat in zip(st.columns(3), ('Vue de côté', 'Vue de face', 'Vue de dessus'), first['anatomy'], first['heat']):
+            column.image(overlay(anatomy, heat), caption=name, clamp=True)
+        st.caption(f"Produite automatiquement pour {len(stored)} image(s) dès la mise en service du champion. {first['limit']}")
+    st.subheader('Explication à la demande')
     ids = list(dict.fromkeys(row['item_id'] for row in predictions))
     if ids:
         labels = {f"{short(i)} · {next(r['site'] for r in predictions if r['item_id'] == i)}": i for i in ids}

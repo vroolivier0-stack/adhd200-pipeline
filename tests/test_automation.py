@@ -259,6 +259,22 @@ class AutomationTests(unittest.TestCase):
         self.assertEqual(result["training_gpu_hours"], 3.0)                             # session initiale + 1 envoi
         self.assertEqual(result["pilotage"]["gpu_quota_hours_week"], 30.0)
 
+    def test_bias_and_out_of_distribution_are_flagged_automatically(self):
+        policy = {"bias_minimum_specificity": .5, "bias_minimum_sensitivity": .5, "bias_minimum_patients": 10}
+        groups = {"controls_external": {"by_site": {"WashU": {"specificity": 26 / 60, "control_count": 60,
+                                                              "sensitivity": None, "adhd_count": 0}}},
+                  "test_internal": {"by_site": {"KKI": {"specificity": .9, "control_count": 12, "sensitivity": .3, "adhd_count": 4},
+                                                "NYU": {"specificity": .8, "control_count": 20, "sensitivity": .7, "adhd_count": 15}}}}
+        findings = rules.bias_check(groups, policy)
+        self.assertEqual([(f["site"], f["measure"]) for f in findings], [("WashU", "specificity")])   # KKI : trop peu d'ADHD pour conclure
+        reference = {"keys": ["mean", "std", "p90", "occupied"], "mean": [.3, .2, .6, .4], "std": [.05, .05, .05, .05]}
+        self.assertFalse(rules.out_of_distribution({"mean": .31, "std": .21, "p90": .58, "occupied": .41}, reference, 4)[0])
+        flagged, z = rules.out_of_distribution({"mean": .9, "std": .2, "p90": .6, "occupied": .4}, reference, 4)
+        self.assertTrue(flagged)
+        self.assertGreater(z, 4)
+        sql = (ROOT / "sql.sql").read_text()
+        self.assertIn("ADD COLUMN IF NOT EXISTS out_of_distribution", sql)   # base existante mise à jour sans perte
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -336,17 +336,53 @@ def find_holdout_inputs():
 
 
 def evaluate_champion(identifier):
-    """Évaluation du champion sur les tests réservés : rapport seulement, jamais pour choisir."""
+    """Évaluation du champion sur les tests réservés, puis contrôle des biais par hôpital.
+
+    Rapport seulement : les tests ne servent jamais à choisir un modèle. Chaque biais repéré
+    crée une alerte et entre dans la fiche de risques du champion.
+    """
     from .cli import holdout
     output = root() / "reports/compact" / ("holdout_" + identifier[:16] + ".json")
-    if output.exists():
-        return {"status": "already_done", "report": output.name}
-    inputs = find_holdout_inputs()
-    if inputs is None:
-        event("alert", {"code": "holdout_inputs_missing"})
-        return {"status": "inputs_missing"}
-    result = holdout(inputs[0], inputs[1], root() / "models/compact" / identifier, output)
-    return {"status": "done", **result}
+    risks = root() / "reports/compact" / ("risks_" + identifier[:16] + ".json")
+    if risks.exists():
+        return {"status": "already_done", "report": risks.name}
+    if not output.exists():
+        inputs = find_holdout_inputs()
+        if inputs is None:
+            event("alert", {"code": "holdout_inputs_missing"}, "holdout_missing_" + identifier)
+            return {"status": "inputs_missing"}
+        holdout(inputs[0], inputs[1], root() / "models/compact" / identifier, output)
+    findings = rules.bias_check(read(output)["groups"], settings())
+    for f in findings:
+        event("alert", {"code": "bias_risk", **f}, "bias_" + identifier[:16] + f["group"] + f["site"] + f["measure"])
+    save_json(risks, {"version": identifier, "bias_findings": findings, "holdout_report": output.name,
+                      "out_of_distribution_guard": "score marqué « hors distribution » si une mesure dépasse "
+                                                   f"{settings()['ood_z_threshold']} écarts-types de l'entraînement",
+                      "hallucinations": "sans objet au sens d'un LLM : le modèle classe, il ne génère pas de texte",
+                      "usage": "aide à la recherche, pas un diagnostic", "created_at": datetime.now(timezone.utc).isoformat()})
+    return {"status": "done", "bias_findings": len(findings)}
+
+
+def explain_champion(identifier, count=3):
+    """Explicabilité intégrée : cartes de sensibilité produites seules pour chaque nouveau champion."""
+    from .service import load, explanation
+    from .utils import volume
+    path = root() / "reports/compact/explanations" / (identifier[:16] + ".json")
+    if path.exists():
+        return {"status": "already_done"}
+    with db() as conn:
+        rows = conn.execute("SELECT id,site,prepared_ref,prepared_sha FROM items WHERE prepared_ref IS NOT NULL "
+                            "AND status IN ('prepared','predicted') AND cohort!='synthetic' ORDER BY id LIMIT %s", (count,)).fetchall()
+    if not rows:
+        return {"status": "no_prepared_image"}
+    model, _ = load(identifier)
+    items = []
+    for row in rows:
+        file = safe(root(), row["prepared_ref"])
+        if fingerprint(file) == row["prepared_sha"]:
+            items.append({"item": row["id"][:8], "site": row["site"], **explanation(model, volume(file))})
+    save_json(path, {"version": identifier, "items": items, "created_at": datetime.now(timezone.utc).isoformat()})
+    return {"status": "done", "images": len(items)}
 
 
 def tick():
@@ -383,8 +419,14 @@ def tick():
                 event("alert", {"code": "automatic_deploy_refused", "wanted": target})
             else:
                 report.update(status="deployed", registry_versions=applied.get("registry_versions"))
-                if served.get("champion") != applied.get("champion"):
-                    report["evaluation"] = evaluate_champion(applied["champion"])
+        # Explicabilité et risques : pour chaque champion servi, une seule fois (tests, biais, cartes de sensibilité).
+        champion = state().get("champion")
+        if champion:
+            for name, step in (("evaluation", evaluate_champion), ("explanations", explain_champion)):
+                try:
+                    report[name] = step(champion)
+                except Exception as error:
+                    report[name] = {"status": "failed", "error_type": type(error).__name__}
         # Architecture de déploiement : mesurer chaque champion servi (temps réel, lot, edge simulé, à froid).
         from . import benchmark
         champion = state().get("champion")

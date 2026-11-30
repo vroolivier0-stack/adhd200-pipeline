@@ -261,3 +261,32 @@ def budget_decision(spend, rates):
     if spend["month_eur"] + per * rates["cloud_gpu_eur_per_hour"] > spend["monthly_budget_eur"]:
         return "monthly_budget"
     return "ok"
+
+
+# ---------- Explicabilité et risques ----------
+
+def bias_check(groups, policy):
+    """Biais : repérer les hôpitaux où le modèle se trompe nettement plus (tests réservés).
+
+    groups : {'test_internal': grouped_metrics, ...}. Retourne les constats (vide = rien à signaler).
+    """
+    findings = []
+    checks = (("specificity", "control_count", policy["bias_minimum_specificity"]),
+              ("sensitivity", "adhd_count", policy["bias_minimum_sensitivity"]))
+    for group, metrics in groups.items():
+        for site, values in metrics.get("by_site", {}).items():
+            for name, count, minimum in checks:
+                value = values.get(name)
+                if values.get(count, 0) >= policy["bias_minimum_patients"] and value is not None and value < minimum:
+                    findings.append({"group": group, "site": site, "measure": name, "value": round(value, 3),
+                                     "minimum": minimum, "patients": values[count]})
+    return findings
+
+
+def out_of_distribution(features, reference, threshold):
+    """Équivalent des « hallucinations » pour ce modèle : il donne toujours un score, même pour
+    une image très différente de l'entraînement. On marque alors la réponse comme hors distribution."""
+    import numpy as np
+    values = np.asarray([float(features[k]) for k in reference["keys"]])
+    z = np.abs(values - np.asarray(reference["mean"])) / np.maximum(np.asarray(reference["std"]), 1e-4)
+    return bool(np.any(z > threshold)), float(z.max())

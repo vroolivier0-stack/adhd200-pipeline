@@ -4,3 +4,5 @@ CREATE TABLE IF NOT EXISTS predictions(item_id text NOT NULL REFERENCES items(id
 CREATE TABLE IF NOT EXISTS labels(item_id text PRIMARY KEY REFERENCES items(id),target integer CHECK(target IN (0,1)),purpose text CHECK(purpose IN ('evaluation_only','new_training')),source text NOT NULL);
 CREATE TABLE IF NOT EXISTS jobs(id text PRIMARY KEY,kind text NOT NULL,payload jsonb NOT NULL,status text NOT NULL DEFAULT 'queued',attempts integer NOT NULL DEFAULT 0,lease_at timestamptz,result jsonb,error text,created_at timestamptz DEFAULT now());
 CREATE TABLE IF NOT EXISTS events(id text PRIMARY KEY,kind text NOT NULL,body jsonb NOT NULL,created_at timestamptz DEFAULT now());
+-- Garde-fou « hors distribution » (ligne 6) : ajouté sans toucher aux prédictions existantes.
+ALTER TABLE predictions ADD COLUMN IF NOT EXISTS out_of_distribution boolean NOT NULL DEFAULT false;

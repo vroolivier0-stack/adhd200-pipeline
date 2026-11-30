@@ -199,7 +199,9 @@ with models:
         if strategy.get('decision'):
             st.caption('Dernière décision automatique : ' + strategy['decision'].get('reason', strategy['decision'].get('action', '')))
     if deployment.get('registry_checked_at'):
-        st.caption(f"Étiquettes lues dans le registre MLflow (DagsHub) le {when(deployment['registry_checked_at'])}.")
+        checked = report.get('automation')
+        st.caption(f"Étiquettes du registre MLflow (DagsHub) appliquées le {when(deployment['registry_checked_at'])}"
+                   + (f" ; registre revérifié le {when(checked['created_at'])} (tâche automate)." if checked else "."))
     if report.get('deployments'):
         st.subheader('Journal des changements de modèle')
         st.dataframe(pd.DataFrame([{

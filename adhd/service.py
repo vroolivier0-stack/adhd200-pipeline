@@ -215,6 +215,9 @@ def summary():
         alerts=conn.execute("SELECT body,created_at FROM events WHERE kind='alert' ORDER BY created_at DESC LIMIT 30").fetchall()
         monitoring=conn.execute("SELECT body,created_at FROM events WHERE kind='monitoring' ORDER BY created_at DESC LIMIT 1").fetchone()
         deployments=conn.execute("SELECT body,created_at FROM events WHERE kind='deployment' ORDER BY created_at DESC LIMIT 15").fetchall()
+        # Cycle de vie automatique : entraînements demandés, envoyés, terminés ; dernier passage de la tâche automate.
+        trainings=conn.execute("SELECT body,created_at FROM events WHERE kind='training' ORDER BY created_at DESC LIMIT 20").fetchall()
+        automation=conn.execute("SELECT body,created_at FROM events WHERE kind='automation' ORDER BY created_at DESC LIMIT 1").fetchone()
     # Coûts estimés à partir des durées mesurées (voir adhd/costs.py) ; absents si non configurés.
     try:
         from .costs import summary as cost_summary
@@ -228,7 +231,8 @@ def summary():
     versions={v:describe_version(v) for v in known if v}
     return {'deployment':deployment,'items':counts,'predictions':predictions,'events':events,'costs':costs,
             'sites':sites,'batches':batches,'batch_count':batch_count,'quarantine':quarantine,'alerts':alerts,'monitoring':monitoring,'deployments':deployments,'versions':versions,'evidently':evidently,
-            'monitoring_minimum_subjects':settings().get('minimum_monitoring_subjects')}
+            'monitoring_minimum_subjects':settings().get('minimum_monitoring_subjects'),
+            'trainings':trainings,'automation':automation,'minimum_new_training_subjects':settings().get('minimum_new_training_subjects')}
 
 @app.post('/watchdog',dependencies=[Depends(admin)])
 def watchdog():

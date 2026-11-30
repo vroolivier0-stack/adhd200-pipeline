@@ -21,7 +21,15 @@ ALERTS = {
     'failed_job': 'tâche en échec après ses relances',
     'drift_or_performance_drop': 'dérive des images ou baisse de performance',
     'registry_mismatch': 'le modèle servi ne correspond plus à l’étiquette du registre',
+    'transfer_refused': 'envoi vers Kaggle refusé par le contrôle automatique (RGPD, contrat)',
+    'training_submission_failed': 'envoi de l’entraînement vers Kaggle en échec',
+    'training_timeout': 'entraînement Kaggle trop long : considéré en échec',
+    'automatic_deploy_refused': 'nouvelle version du registre refusée au déploiement : modèle servi conservé',
+    'holdout_inputs_missing': 'évaluation sur les tests impossible : rapport des tests introuvable',
 }
+STAGES = {'requested': 'demandé', 'submitted': 'envoyé à Kaggle', 'completed': 'terminé : nouvelle version au registre',
+          'timeout': 'délai dépassé', 'failed': 'échec de l’envoi'}
+REASONS = {'initial': 'premier modèle (aucun champion)', 'retraining': 'nouveaux patients diagnostiqués'}
 ROLES = (('champion', 'Champion (en service)'), ('catalog_challenger', 'Challenger (inscrit au registre)'), ('previous', 'Version précédente'))
 
 
@@ -174,6 +182,27 @@ with models:
             'Origine': 'étiquettes du registre' if row['body'].get('source') == 'registry_aliases' else 'action locale',
         } for row in report['deployments']]), hide_index=True)
     st.caption('Champion et challenger sont de véritables versions entraînées. Aucun modèle n’est créé au démarrage.')
+    st.subheader('Cycle de vie automatique')
+    st.caption('Toutes les 5 minutes : la tâche automate (Airflow) suit les entraînements et déploie les étiquettes MLflow ; '
+               'monitor lance un réentraînement dès que assez de nouveaux patients diagnostiqués sont arrivés. Aucune décision humaine.')
+    last_monitoring = (report.get('monitoring') or {}).get('body') or {}
+    new_labeled = last_monitoring.get('new_labeled_subjects')
+    a, b = st.columns(2)
+    a.metric('Nouveaux patients diagnostiqués', '—' if new_labeled is None else new_labeled,
+             help=f"Un réentraînement est lancé tous les {report.get('minimum_new_training_subjects')} nouveaux patients diagnostiqués.")
+    automation = report.get('automation')
+    b.metric('Dernier passage de la tâche automate', when(automation['created_at']) if automation else '—',
+             (automation['body'].get('status') if automation else None))
+    if report.get('trainings'):
+        st.dataframe(pd.DataFrame([{
+            'Date': when(row['created_at']),
+            'Étape': STAGES.get(row['body'].get('stage'), row['body'].get('stage')),
+            'Motif': REASONS.get(row['body'].get('reason'), '—'),
+            'Patients': row['body'].get('subjects') or '—',
+            'Lot': short(row['body'].get('identifier')),
+        } for row in report['trainings']]), hide_index=True)
+    else:
+        st.info('Aucun entraînement demandé pour l’instant.')
 
 with supervision:
     st.subheader('Alertes')

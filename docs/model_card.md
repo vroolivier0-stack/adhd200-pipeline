@@ -99,13 +99,15 @@ Calculée une seule fois, après le choix du champion. Aucun réglage n'a été 
 
 - Un modèle qui répond toujours la même chose est refusé (`configs/service.yaml`).
 - Score de classement minimal de 0,55 et exactitude équilibrée supérieure à 0,50 pour être mis en service.
-- Mise en service progressive : 10 % des demandes au challenger, promotion seulement s'il égale le champion.
+- Mise en service progressive et automatique : canary (10 %, erreurs et lenteur), puis A/B testing (50 / 50, AUC sur les patients diagnostiqués) ; promotion ou retour arrière sans intervention.
 - Retour à la version précédente par déplacement de l'étiquette.
+- Score marqué « hors distribution » quand l'image diffère trop de l'entraînement ; biais par hôpital contrôlés pour chaque champion (alerte).
 - Chaque prédiction enregistre la version du modèle ; un avertissement « pas un diagnostic » figure dans l'API et le tableau de bord.
 - Une carte de sensibilité montre les zones de l'image qui ont pesé dans le score. Elle n'indique aucune cause médicale.
 
 ## 8. Surveillance
 
-- Contrôle de dérive toutes les 5 minutes sur quatre mesures des images ; rapport Evidently à la demande (`adhd/drift_report.py`).
+- Contrôle de dérive toutes les 5 minutes sur quatre mesures des images ; rapport Evidently automatique chaque jour (`adhd/drift_report.py`).
 - Mesure de la performance réelle quand le diagnostic est connu après coup.
-- Demande de réentraînement préparée quand assez de nouvelles images étiquetées sont réunies ; jamais de mise en service automatique.
+- Réentraînement lancé automatiquement dès 20 nouveaux patients diagnostiqués ; le nouveau modèle passe ensuite par le canary et l'A/B testing.
+- Une fiche à jour est produite automatiquement pour chaque champion (onglet Modèles du tableau de bord).

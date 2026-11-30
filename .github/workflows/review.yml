@@ -1,0 +1,23 @@
+name: Relecture automatique
+# Sur chaque pull request : un robot indique qui doit relire et les points de vigilance.
+# Il informe, il ne bloque pas (la vérification « test » de pipeline.yml, elle, bloque).
+on:
+  pull_request:
+permissions: {contents: read, pull-requests: write}
+jobs:
+  review:
+    # Les pull requests de Dependabot (veille) n'ont pas le droit d'écrire un commentaire : on les laisse aux tests.
+    if: github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with: {fetch-depth: 0}
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - name: Préparer le commentaire
+        run: git diff --name-only "origin/${{ github.base_ref }}...HEAD" | python tests/pr_review.py > review.md
+      - name: Publier le commentaire (mis à jour à chaque push)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr comment "$PR" --body-file review.md --edit-last 2>/dev/null || gh pr comment "$PR" --body-file review.md

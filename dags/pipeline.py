@@ -35,7 +35,18 @@ with DAG('adhd_arrivals',schedule='*/5 * * * *',start_date=datetime(2026,1,1,tzi
     predict(prepare(collect()))
 with DAG('adhd_monitoring',schedule='*/5 * * * *',start_date=datetime(2026,1,1,tzinfo=timezone.utc),catchup=False,max_active_runs=1,default_args=arguments) as monitoring:
     @task
+    def automate():
+        # Cycle de vie automatique : premier entraînement, fin d'entraînement, déploiement des étiquettes MLflow.
+        return execute('automate',{})
+    # La surveillance tourne même si l'automatisation a échoué.
+    @task(trigger_rule='all_done')
     def monitor():
         call('/watchdog',{})
         return execute('monitor',{})
-    monitor()
+    @task
+    def drift_report():
+        # Evidently une fois par jour : la clé du jour crée une seule tâche ; l'exécutant d'Evidently la prend.
+        day=datetime.now(timezone.utc).date().isoformat()
+        return call('/jobs',{'key':'evidently_'+day,'kind':'drift_report'})
+    automate()>>monitor()
+    drift_report()

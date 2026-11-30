@@ -54,7 +54,7 @@ class Predict(Strict):
     ids:list[str]=Field(min_length=1,max_length=4)
 class Job(Strict):
     key:str=Field(min_length=1,max_length=150)
-    kind:Literal['collect','prepare','predict','monitor']
+    kind:Literal['collect','prepare','predict','monitor','automate','drift_report']
     payload:dict=Field(default_factory=dict)
 class Label(Strict):
     item_id:str=Field(pattern='^[0-9a-f]{64}$')
@@ -62,8 +62,9 @@ class Label(Strict):
     purpose:Literal['evaluation_only','new_training']
     source:str=Field(min_length=5,max_length=200)
 class Deploy(Strict):
-    action:Literal['candidate','promote','rollback','sync','registry-deploy']
+    action:Literal['candidate','ab','promote','rollback','sync','registry-deploy']
     version:str|None=None
+    reason:str|None=Field(default=None,max_length=200)
 @app.get('/health')
 def health():return {'service':'up','research_only':True}
 @app.get('/ready')
@@ -97,13 +98,17 @@ def predict(body:Predict):
                     model,manifest=load(version)
                     with torch.inference_mode():scores=torch.sigmoid(model(torch.from_numpy(np.stack([a for _,a in items])).unsqueeze(1))).tolist()
                     if not all(math.isfinite(v) and 0<=v<=1 for v in scores):raise ValueError('Score invalide')
+                    from .rules import out_of_distribution
                     with db() as conn:
                         for (item,_),score in zip(items,scores,strict=True):
-                            conn.execute('INSERT INTO predictions(item_id,version,score,route) VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING',(item['id'],version,score,way))
-                            results.append({'item_id':item['id'],'version':version,'score':score,'decision':int(score>=manifest['threshold']),'route':way,'research_only':True})
-                    event('serving',{'version':version,'route':way,'success':True,'seconds':time.monotonic()-start})
+                            # Garde-fou : une image très différente de l'entraînement reçoit un score, mais marqué « hors distribution ».
+                            ood,z=out_of_distribution(item['features'],manifest['reference'],settings()['ood_z_threshold']) if item.get('features') else (False,0.0)
+                            conn.execute('INSERT INTO predictions(item_id,version,score,route,out_of_distribution) VALUES (%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING',(item['id'],version,score,way,ood))
+                            results.append({'item_id':item['id'],'version':version,'score':score,'decision':int(score>=manifest['threshold']),'route':way,'research_only':True,'out_of_distribution':ood,'max_standardized_shift':round(z,2),
+                                            **({'warning':'Image très différente des images d’entraînement : score peu fiable.'} if ood else {})})
+                    event('serving',{'version':version,'route':way,'success':True,'seconds':time.monotonic()-start,'images':len(items)})
                 except Exception:
-                    event('serving',{'version':version,'route':way,'success':False,'seconds':time.monotonic()-start});raise
+                    event('serving',{'version':version,'route':way,'success':False,'seconds':time.monotonic()-start,'images':len(items)});raise
         return {'predictions':results}
     except HTTPException:raise
     except Exception:raise HTTPException(503,'Inférence indisponible')
@@ -121,15 +126,37 @@ def explain(body:Predict):
         import torch
         _,array=get_item(body.ids[0]);version,_=route(body.ids[0],state())
         with lock:
-            model,_=load(version);image=torch.from_numpy(array.copy()).unsqueeze(0).unsqueeze(0).requires_grad_(True)
-            grad=torch.autograd.grad(model(image).sum(),image)[0];importance=(grad*image).abs().detach().numpy()[0,0]
-            if not np.isfinite(importance).all():raise ValueError('Explication invalide')
-            importance/=max(float(importance.max()),1e-12)
-        return {'version':version,'method':'absolute_gradient_times_input','planes':[np.take(importance,64,axis=i)[::4,::4].tolist() for i in range(3)],
-                # Pour l'affichage : la coupe du cerveau et la sensibilité au même format (64 x 64), à superposer.
-                'anatomy':[np.take(array,64,axis=i)[::2,::2].tolist() for i in range(3)],'heat':[np.take(importance,64,axis=i)[::2,::2].tolist() for i in range(3)],
-                'limit':'Sensibilité locale, pas de preuve causale ou médicale.'}
+            model,_=load(version);return {'version':version,**explanation(model,array)}
     finally:pending.release()
+def explanation(model,array):
+    """Carte de sensibilité (gradient × entrée) : utilisée à la demande et automatiquement pour chaque champion."""
+    import numpy as np
+    import torch
+    image=torch.from_numpy(array.copy()).unsqueeze(0).unsqueeze(0).requires_grad_(True)
+    grad=torch.autograd.grad(model(image).sum(),image)[0];importance=(grad*image).abs().detach().numpy()[0,0]
+    if not np.isfinite(importance).all():raise ValueError('Explication invalide')
+    importance/=max(float(importance.max()),1e-12)
+    return {'method':'absolute_gradient_times_input','planes':[np.take(importance,64,axis=i)[::4,::4].tolist() for i in range(3)],
+            # Pour l'affichage : la coupe du cerveau et la sensibilité au même format (64 x 64), à superposer.
+            'anatomy':[np.take(array,64,axis=i)[::2,::2].tolist() for i in range(3)],'heat':[np.take(importance,64,axis=i)[::2,::2].tolist() for i in range(3)],
+            'limit':'Sensibilité locale, pas de preuve causale ou médicale.'}
+@app.get('/model-card',dependencies=[Depends(reader)])
+def model_card():
+    """Fiche du modèle en service, produite automatiquement (Markdown)."""
+    champion=state().get('champion')
+    path=root()/'reports/compact/model_cards'/((champion or '')[:16]+'.md')
+    if not champion or not path.is_file():raise HTTPException(404,'Fiche pas encore produite')
+    return {'version':champion,'markdown':path.read_text(encoding='utf-8')}
+@app.get('/explanations',dependencies=[Depends(reader)])
+def explanations():
+    """Explications produites automatiquement pour le champion actuel, et constats de risques."""
+    champion=state().get('champion')
+    if not champion:raise HTTPException(404,'Aucun champion')
+    folder=root()/'reports/compact'
+    def optional(path):
+        try:return read(path)
+        except (OSError,ValueError):return None
+    return {'explanations':optional(folder/'explanations'/(champion[:16]+'.json')),'risks':optional(folder/('risks_'+champion[:16]+'.json'))}
 @app.post('/jobs',dependencies=[Depends(admin)])
 def enqueue(body:Job):
     import json
@@ -149,34 +176,15 @@ def label(body:Label):
         if not item:raise HTTPException(404,'Image absente')
         if item['cohort']=='synthetic':raise HTTPException(409,'Synthétique exclu')
         if body.purpose=='new_training':
-            protected=read(safe(root(),'reports/private/split_private_20261005T191224Z_fc7dc57c.json'))
-            if item['cohort']!='new_labeled' or item['site'] not in {'KKI','NYU','OHSU','PEK','Pittsburgh'} or item['subject'] in {r['pseudo_id'] for r in protected['records']}:raise HTTPException(409,'Patient ou centre protégé')
+            from .automation import protected_subjects
+            if item['cohort']!='new_labeled' or item['site'] not in {'KKI','NYU','OHSU','PEK','Pittsburgh'} or item['subject'] in protected_subjects():raise HTTPException(409,'Patient ou centre protégé')
         old=conn.execute('SELECT * FROM labels WHERE item_id=%s',(body.item_id,)).fetchone()
         if old and (old['target']!=body.target or old['purpose']!=body.purpose):raise HTTPException(409,'Cible contradictoire')
         conn.execute('INSERT INTO labels(item_id,target,purpose,source) VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING',(body.item_id,body.target,body.purpose,body.source))
     return {'recorded':True}
 
-def validate_candidate(metrics, policy):
-    for name in ("roc_auc", "balanced_accuracy"):
-        value = metrics.get(name)
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError("Mesure de validation absente ou invalide")
-        if not math.isfinite(value) or not 0 <= value <= 1:
-            raise ValueError("Mesure de validation non finie ou hors limites")
-    if (metrics["roc_auc"] < policy["minimum_auc"]
-        or metrics["balanced_accuracy"] < policy["minimum_balanced_accuracy"]):
-        raise ValueError("Validation insuffisante")
-    confusion = metrics.get("confusion", {})
-    keys = ("true_negatives", "false_positives",
-            "false_negatives", "true_positives")
-    counts = [confusion.get(key) for key in keys]
-    if any(type(value) is not int or value < 0 for value in counts):
-        raise ValueError("Matrice de confusion invalide")
-    tn, fp, fn, tp = counts
-    if tn + fp == 0 or fn + tp == 0:
-        raise ValueError("Deux classes réelles requises pour la validation")
-    if tp + fp == 0 or tn + fn == 0:
-        raise ValueError("Toutes les prédictions appartiennent à la même classe")
+# Règle des seuils : définie dans rules.py (aussi utilisée sur Kaggle), reprise ici.
+from .rules import validate_candidate  # noqa: E402
 
 @app.post('/deployment',dependencies=[Depends(admin)])
 def deploy(body:Deploy):
@@ -194,26 +202,31 @@ def deploy(body:Deploy):
                 validate_candidate(metrics, policy)
                 if s.get('registry_versions') and body.version!=s.get('catalog_challenger'):raise ValueError('Candidat différent de l’alias challenger')
                 if not s['champion']:s['champion']=body.version
-                elif s['champion']!=body.version:s.update(challenger=body.version,fraction=policy['canary_fraction'],started_at=time.time())
+                elif s['champion']!=body.version:s.update(challenger=body.version,fraction=policy['canary_fraction'],started_at=time.time(),phase='canary',ab_started_at=None)
                 else:raise ValueError('Déjà champion')
-            elif body.action=='promote':
-                if not s['challenger']:raise ValueError('Candidat absent')
-                with db() as conn:rows=conn.execute("SELECT body FROM events WHERE kind='serving' AND body->>'version'=%s AND extract(epoch from created_at)>=%s",(s['challenger'],s['started_at'])).fetchall()
-                import numpy as np
-                if len(rows)<policy['minimum_canary_requests'] or sum(not r['body']['success'] for r in rows)/len(rows)>policy['maximum_error_fraction'] or np.percentile([r['body']['seconds'] for r in rows],95)>policy['maximum_p95_seconds']:raise ValueError('Canary insuffisant')
-                if load(s['challenger'])[1]['validation']['roc_auc']<load(s['champion'])[1]['validation']['roc_auc']:raise ValueError('Validation inférieure')
-                if s.get('registry_versions'):
-                    from .registry_deployment import promote_registry
-                    return promote_registry(s['challenger'])
-                s.update(previous=s['champion'],champion=s['challenger'],challenger=None,fraction=0)
+            elif body.action in ('ab','promote'):
+                # Même règle pour l'automatisation et pour une demande directe : on ne passe une étape que si elle l'autorise.
+                if not s.get('challenger'):raise ValueError('Candidat absent')
+                from .automation import strategy_status
+                expected={'ab':'start_ab','promote':'promote'}[body.action]
+                if strategy_status(s)['decision']['action']!=expected:raise ValueError('Critères non remplis')
+                if body.action=='ab':s.update(fraction=policy['ab_fraction'],phase='ab',ab_started_at=time.time())
+                else:
+                    old_champion=s['champion']
+                    if s.get('registry_versions'):
+                        from .registry_deployment import promote_registry
+                        promote_registry(s['challenger']);s=state()
+                    else:s.update(previous=s['champion'],champion=s['challenger'],challenger=None,fraction=0,phase=None)
+                    s['decided']=sorted(set(s.get('decided',[]))|{old_champion})
             elif body.action=='rollback':
-                if s['challenger']:s.update(challenger=None,fraction=0)
+                if s['challenger']:
+                    s['decided']=sorted(set(s.get('decided',[]))|{s['challenger']});s.update(challenger=None,fraction=0,phase=None,ab_started_at=None)
                 elif s.get('registry_versions'):raise ValueError('Restaurer l’alias puis déployer depuis le registre')
                 elif s['previous']:s['champion'],s['previous']=s['previous'],s['champion']
                 else:raise ValueError('Version précédente absente')
             else:raise ValueError('Action inconnue')
-            save_json(root()/'models/compact/deployment.json',s);event('deployment',s);return s
-    except (ValueError,RuntimeError,OSError,TypeError):raise HTTPException(409,'Action refusée : vérifier les critères et la version')
+            save_json(root()/'models/compact/deployment.json',s);event('deployment',{**s,'action':body.action,'reason':body.reason});return s
+    except (ValueError,RuntimeError,OSError,TypeError,KeyError):raise HTTPException(409,'Action refusée : vérifier les critères et la version')
 def describe_version(version):
     """Fiche lisible d'une version de modèle installée (architecture, score de validation, seuil)."""
     try:
@@ -226,7 +239,7 @@ def summary():
     with db() as conn:
         counts=conn.execute('SELECT status,count(*) AS n FROM items GROUP BY status').fetchall()
         predictions=conn.execute('SELECT p.*,i.site,i.batch_id,i.subject,i.prepared_sha,i.recipe FROM predictions p JOIN items i ON i.id=p.item_id ORDER BY p.created_at DESC LIMIT 200').fetchall()
-        events=conn.execute("SELECT kind,body,created_at FROM events WHERE kind IN ('alert','monitoring','resources','retraining','registry_check') ORDER BY created_at DESC LIMIT 20").fetchall()
+        events=conn.execute("SELECT kind,body,created_at FROM events WHERE kind IN ('alert','monitoring','resources','retraining','registry_check','training','automation') ORDER BY created_at DESC LIMIT 20").fetchall()
         sites=conn.execute('SELECT site,status,count(*) AS n FROM items GROUP BY site,status ORDER BY site,status').fetchall()
         batches=conn.execute("SELECT b.id,b.created_at,b.status,b.manifest->>'simulation' AS simulation,min(i.site) AS site,count(i.id) AS images,count(*) FILTER (WHERE i.status='predicted') AS predicted,count(*) FILTER (WHERE i.status='quarantined') AS quarantined FROM batches b LEFT JOIN items i ON i.batch_id=b.id GROUP BY b.id ORDER BY b.created_at DESC LIMIT 50").fetchall()
         batch_count=conn.execute('SELECT count(*) AS n FROM batches').fetchone()['n']
@@ -234,6 +247,11 @@ def summary():
         alerts=conn.execute("SELECT body,created_at FROM events WHERE kind='alert' ORDER BY created_at DESC LIMIT 30").fetchall()
         monitoring=conn.execute("SELECT body,created_at FROM events WHERE kind='monitoring' ORDER BY created_at DESC LIMIT 1").fetchone()
         deployments=conn.execute("SELECT body,created_at FROM events WHERE kind='deployment' ORDER BY created_at DESC LIMIT 15").fetchall()
+        # Cycle de vie automatique : entraînements demandés, envoyés, terminés ; dernier passage de la tâche automate.
+        trainings=conn.execute("SELECT body,created_at FROM events WHERE kind='training' ORDER BY created_at DESC LIMIT 20").fetchall()
+        automation=conn.execute("SELECT body,created_at FROM events WHERE kind='automation' ORDER BY created_at DESC LIMIT 1").fetchone()
+        # Temps de réponse réels de l'API (production), par route : par appel, sur les 500 derniers appels réussis.
+        serving=conn.execute("SELECT body->>'route' AS route,count(*) AS calls,percentile_cont(0.5) WITHIN GROUP (ORDER BY (body->>'seconds')::float) AS median,percentile_cont(0.95) WITHIN GROUP (ORDER BY (body->>'seconds')::float) AS p95 FROM (SELECT body FROM events WHERE kind='serving' AND (body->>'success')::boolean ORDER BY created_at DESC LIMIT 500) s GROUP BY route").fetchall()
     # Coûts estimés à partir des durées mesurées (voir adhd/costs.py) ; absents si non configurés.
     try:
         from .costs import summary as cost_summary
@@ -247,13 +265,19 @@ def summary():
     versions={v:describe_version(v) for v in known if v}
     return {'deployment':deployment,'items':counts,'predictions':predictions,'events':events,'costs':costs,
             'sites':sites,'batches':batches,'batch_count':batch_count,'quarantine':quarantine,'alerts':alerts,'monitoring':monitoring,'deployments':deployments,'versions':versions,'evidently':evidently,
-            'monitoring_minimum_subjects':settings().get('minimum_monitoring_subjects')}
+            'monitoring_minimum_subjects':settings().get('minimum_monitoring_subjects'),
+            'trainings':trainings,'automation':automation,'minimum_new_training_subjects':settings().get('minimum_new_training_subjects'),
+            'benchmark':benchmark_latest(),'serving_latency':serving}
+
+def benchmark_latest():
+    from .benchmark import latest
+    return latest()
 
 @app.post('/watchdog',dependencies=[Depends(admin)])
 def watchdog():
     with db() as conn:
         late=conn.execute("SELECT id FROM batches WHERE status!='complete' AND created_at<now()-(%s * interval '1 second')",(settings()['batch_delay_seconds'],)).fetchall()
-        failures=conn.execute("SELECT id FROM jobs WHERE status='failed' OR (status='running' AND lease_at<now()-interval '30 minutes')").fetchall()
+        failures=conn.execute("SELECT id FROM jobs WHERE status='failed' OR (status='running' AND lease_at<now()-CASE WHEN kind='submit_training' THEN interval '4 hours' ELSE interval '30 minutes' END)").fetchall()
     for row in late:event('alert',{'code':'batch_delay','batch':row['id']},'delay_'+row['id'])
     for row in failures:event('alert',{'code':'failed_or_stalled_job','job':row['id']},'failed_'+row['id'])
     return {'late_batches':len(late),'failed_jobs':len(failures)}

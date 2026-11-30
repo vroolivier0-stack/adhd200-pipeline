@@ -74,7 +74,7 @@ L'implémentation est livrée ensemble ; ces itérations concernent l'exécution
 
 Bloc 3 : cinq minutes de présentation puis quinze de questions ; filmer le trajet d'un petit lot, un rejet et la reprise. Montrer schéma, DAG vert, lignes SQL et dashboard. Dire explicitement « arrivées Brown simulées, diagnostics inconnus ».
 
-Bloc 4 : cinq minutes puis dix de questions ; montrer comparaison MLflow, version servie, canary et rollback, CI, monitoring et une explication. Exposer les limites de labels et de quotas au lieu d'inventer un réentraînement réussi. Préparer une vidéo même si une démonstration en direct est prévue.
+Bloc 4 : cinq minutes puis dix de questions ; montrer comparaison MLflow, version servie, canary et rollback, CI, monitoring et une explication. Montrer la boucle automatique réelle (réserve de 40 patients diagnostiqués, réentraînement Kaggle, canary, A/B, décision), en annonçant les seuils de démonstration. Préparer une vidéo même si une démonstration en direct est prévue.
 
 ## Veille et décisions d'expérimentation
 

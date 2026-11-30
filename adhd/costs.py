@@ -19,11 +19,17 @@ MEASURED = """
 STORED = ("raw", "historical", "arrivals", "export_kaggle", "models")
 
 
-def estimate(tasks, rates, storage_gib=None):
-    """Convertir des durées mesurées en coûts. Fonction pure, testable sans base."""
+def estimate(tasks, rates, storage_gib=None, spend=None):
+    """Convertir des durées mesurées en coûts. Fonction pure, testable sans base.
+
+    spend : entraînements Kaggle envoyés automatiquement (rules.training_spend), ajoutés
+    à la première session mesurée (gpu_hours_training).
+    """
     hours = sum(float(t["seconds"] or 0) for t in tasks) / 3600
     energy = hours * rates["local_power_watts"] / 1000
     gpu_hours = float(rates.get("gpu_hours_training", 0))
+    if spend:
+        gpu_hours += spend["trainings_sent"] * float(rates.get("gpu_hours_per_training", 0))
     result = {
         "tasks": [
             {"task": t["kind"], "runs": int(t["runs"]),
@@ -42,6 +48,8 @@ def estimate(tasks, rates, storage_gib=None):
         "rates": rates,
         "note": "Durées mesurées par le pipeline ; tarifs = hypothèses de configs/service.yaml.",
     }
+    if spend:
+        result["pilotage"] = spend
     if storage_gib is not None:
         total = sum(storage_gib.values())
         result["storage_gib"] = {k: round(v, 2) for k, v in storage_gib.items()}
@@ -58,7 +66,16 @@ def summary():
         return None
     with db() as conn:
         tasks = conn.execute(MEASURED).fetchall()
-    return estimate(tasks, rates)
+    return estimate(tasks, rates, spend=current_spend(rates))
+
+
+def current_spend(rates):
+    import time
+    from .rules import training_spend
+    if "gpu_hours_per_training" not in rates:
+        return None
+    from .automation import training_history
+    return training_spend(training_history(), time.time(), rates)
 
 
 def report():
@@ -76,4 +93,5 @@ def report():
         sizes[name] = total / 1024 ** 3
     with db() as conn:
         tasks = conn.execute(MEASURED).fetchall()
-    return estimate(tasks, settings()["costs"], sizes)
+    rates = settings()["costs"]
+    return estimate(tasks, rates, sizes, spend=current_spend(rates))

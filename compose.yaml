@@ -52,7 +52,8 @@ services:
     profiles: [test]
     environment: {<<: *env, APP_DSN_FILE: /run/secrets/test_dsn, RUN_RUNTIME_TESTS: "1"}
     secrets: [api_key, admin_key, test_dsn]
-    volumes: ["./.runtime/testdata:/data", "./configs:/app/configs:ro"]
+    # Les tests vérifient aussi la règle de déploiement continu et l'installateur.
+    volumes: ["./.runtime/testdata:/data", "./configs:/app/configs:ro", "./.github:/app/.github:ro", "./deploy.py:/app/deploy.py:ro", "./docs:/app/docs:ro", "./compose.yaml:/app/compose.yaml:ro", "./dags:/app/dags:ro"]
     command: [python, /app/tests/run.py]
     depends_on: {postgres: {condition: service_healthy}}
     restart: "no"
@@ -71,11 +72,11 @@ services:
     depends_on: {api: {condition: service_healthy}}
     # Seul l'exécutant reçoit la clé de pseudonymisation : il brouille les identités à la collecte.
     secrets: [api_key, admin_key, app_dsn, mlflow_password, kaggle_username, kaggle_key, pseudonymization_key]
-  # Rapport de dérive Evidently, dans sa propre boîte :
-  #   docker compose --profile monitoring run --rm drift-report
+  # Rapport de dérive Evidently, dans sa propre boîte, automatique : son exécutant prend la tâche
+  # « drift_report » déposée chaque jour par Airflow (DAG adhd_monitoring).
   drift-report:
-    profiles: [monitoring]
     image: adhd200-evidently:local
+    command: [python, /app/drift_report.py, worker]
     build: {context: ., dockerfile: Dockerfile.evidently}
     user: "${PIPELINE_UID:-1000}:${PIPELINE_GID:-1000}"
     environment: {DATA_ROOT: /data, HOME: /tmp}
@@ -85,7 +86,7 @@ services:
       - ${ADHD_DATA}/reports/compact:/data/reports/compact
     secrets: [app_dsn]
     depends_on: {postgres: {condition: service_healthy}}
-    restart: "no"
+    restart: unless-stopped
   # Étapes amont du trajet historique, lancées à la demande :
   #   docker compose --profile history run --rm history python -m adhd.cli intake <étape> -- <arguments>
   history:
@@ -111,7 +112,7 @@ services:
     profiles: [test]
     user: "${PIPELINE_UID:-1000}:0"
     volumes: ["./dags:/opt/project/dags:ro"]
-    command: ["python", "-c", "import os\nos.environ[\"AIRFLOW__CORE__DAGS_FOLDER\"] = \"/opt/project/dags\"\nos.environ[\"AIRFLOW__CORE__LOAD_EXAMPLES\"] = \"false\"\n\nfrom airflow.dag_processing.dagbag import DagBag\n\nbag = DagBag()\nassert not bag.import_errors, bag.import_errors\nassert set(bag.dags) == {\"adhd_arrivals\", \"adhd_monitoring\"}, list(bag.dags)\n\narrivals = bag.dags[\"adhd_arrivals\"]\nassert set(arrivals.task_ids) == {\"collect\", \"prepare\", \"predict\"}\nassert arrivals.get_task(\"collect\").downstream_task_ids == {\"prepare\"}\nassert arrivals.get_task(\"prepare\").downstream_task_ids == {\"predict\"}\nassert arrivals.get_task(\"predict\").downstream_task_ids == set()\n\nmonitoring = bag.dags[\"adhd_monitoring\"]\nassert set(monitoring.task_ids) == {\"monitor\"}\n\nprint(\"\\nCONTRÔLE AIRFLOW RÉUSSI\")\nprint(\"Deux DAGs chargés sans erreur.\")\nprint(\"Arrivées : collect → prepare → predict.\")\nprint(\"Surveillance : monitor.\")\nprint(\"Aucune tâche exécutée ; aucune IRM traitée.\")"]
+    command: ["python", "-c", "import os\nos.environ[\"AIRFLOW__CORE__DAGS_FOLDER\"] = \"/opt/project/dags\"\nos.environ[\"AIRFLOW__CORE__LOAD_EXAMPLES\"] = \"false\"\n\nfrom airflow.dag_processing.dagbag import DagBag\n\nbag = DagBag()\nassert not bag.import_errors, bag.import_errors\nassert set(bag.dags) == {\"adhd_arrivals\", \"adhd_monitoring\"}, list(bag.dags)\n\narrivals = bag.dags[\"adhd_arrivals\"]\nassert set(arrivals.task_ids) == {\"collect\", \"prepare\", \"predict\"}\nassert arrivals.get_task(\"collect\").downstream_task_ids == {\"prepare\"}\nassert arrivals.get_task(\"prepare\").downstream_task_ids == {\"predict\"}\nassert arrivals.get_task(\"predict\").downstream_task_ids == set()\n\nmonitoring = bag.dags[\"adhd_monitoring\"]\nassert set(monitoring.task_ids) == {\"automate\", \"monitor\", \"drift_report\"}\nassert monitoring.get_task(\"automate\").downstream_task_ids == {\"monitor\"}\n\nprint(\"\\nCONTRÔLE AIRFLOW RÉUSSI\")\nprint(\"Deux DAGs chargés sans erreur.\")\nprint(\"Arrivées : collect → prepare → predict.\")\nprint(\"Surveillance : automate → monitor ; drift_report (Evidently, une fois par jour).\")\nprint(\"Aucune tâche exécutée ; aucune IRM traitée.\")"]
     restart: "no"
   airflow-volume-init:
     image: apache/airflow:3.3.2-python3.12

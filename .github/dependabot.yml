@@ -1,0 +1,18 @@
+# Veille technologique continue et automatique : chaque semaine, Dependabot vérifie les nouvelles
+# versions des outils du projet et ouvre une pull request par mise à jour. Elle passe par la même
+# porte qualité et les mêmes tests que tout changement ; rien n'est adopté sans tests verts et fusion.
+version: 2
+updates:
+  - package-ecosystem: pip            # bibliothèques Python (requirements.txt) : MLflow, MONAI, FastAPI…
+    directory: "/"
+    schedule: {interval: weekly}
+    open-pull-requests-limit: 5
+    commit-message: {prefix: "veille"}
+  - package-ecosystem: docker         # images de base (Dockerfile, Dockerfile.evidently)
+    directory: "/"
+    schedule: {interval: weekly}
+    commit-message: {prefix: "veille"}
+  - package-ecosystem: github-actions # actions utilisées par la CI/CD
+    directory: "/"
+    schedule: {interval: weekly}
+    commit-message: {prefix: "veille"}

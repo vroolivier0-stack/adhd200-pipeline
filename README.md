@@ -11,7 +11,17 @@ Ce dépôt contient un pipeline qui reçoit des IRM cérébrales par lots, les c
 
 ![Schéma d'architecture du pipeline](docs/schema_architecture_bloc3.png)
 
-Ce premier schéma suit le trajet d'une IRM. Un second suit la vie du modèle : entraînement, registre, mise en service par étapes, surveillance, réentraînement.
+Ce premier schéma suit le trajet d'une IRM. Un second suit la vie du modèle : entraînement, registre, mise en service par étapes, surveillance, réentraînement. **Résumé en une page : [docs/architecture.md](docs/architecture.md).**
+
+## Cycle de vie automatique du modèle (bloc 4)
+
+Aucune étape n'attend une décision humaine ; chaque étape a ses garde-fous.
+
+1. **Code** : push sur `main` → porte qualité et tests → déploiement automatique sur la machine.
+2. **Réentraînement** : dès 20 nouveaux patients diagnostiqués, le paquet part sur Kaggle (contrôle RGPD par le code, quota GPU et budget vérifiés).
+3. **Choix** : une règle retient la meilleure AUC de validation et pose l'étiquette MLflow `challenger`.
+4. **Mise en service** : canary (10 %, sécurité) puis A/B testing (50 / 50, qualité), promotion ou retour arrière automatiques.
+5. **Surveillance** : dérive et performance toutes les 5 minutes, rapport Evidently chaque jour, biais par hôpital, fiche du modèle et coûts tenus à jour.
 
 ![Schéma d'architecture : la vie du modèle](docs/schema_architecture_bloc4.png)
 
@@ -61,8 +71,8 @@ Deux services extérieurs complètent l'ensemble : **Kaggle** pour l'entraîneme
 | `adhd/registry_deployment.py` | Lien entre le registre de modèles et le modèle servi |
 | `configs/` | Réglages : recette, rôles des hôpitaux, entraînement, seuils et tarifs |
 | `compose.yaml`, `Dockerfile` | L'installation complète |
-| `tests/` | 21 tests automatiques |
-| `.github/workflows/` | Tests lancés à chaque envoi du code ; demande de réentraînement |
+| `tests/` | 46 tests automatiques, porte qualité, relecture automatique des pull requests |
+| `.github/` | Tests puis déploiement continu ; relecture automatique ; CODEOWNERS ; règles de `main` ; veille Dependabot |
 | `docs/` | Documentation détaillée |
 
 ## Installer et lancer
@@ -115,7 +125,7 @@ docker compose exec worker touch /data/raw/essai.txt
 - Quarantaine avec motif, sans blocage des autres images.
 - Deux relances automatiques par tâche, à 30 secondes d'intervalle.
 - Aucun doublon : un fichier déjà reçu est reconnu par son empreinte.
-- 21 tests automatiques, lancés dans Docker et sur GitHub à chaque envoi du code.
+- 46 tests automatiques et une porte qualité (secrets, données patient, dépendances), à chaque envoi du code ; déploiement seulement s'ils passent.
 
 ## Modèles
 
@@ -126,7 +136,7 @@ Deux architectures ont été comparées, chacune avec deux réglages : quatre en
 | `champion` (en service) | 3 | ResNet3D | 0,704 |
 | `challenger` | 4 | ResNet3D | 0,628 |
 
-Un modèle qui répond toujours la même chose est refusé. Un challenger peut recevoir une part des demandes (10 %) avant une éventuelle promotion, et l'ancien champion peut être restauré.
+Un modèle qui répond toujours la même chose est refusé. Un nouveau challenger passe automatiquement par un canary (10 %) puis un A/B testing (50 / 50) avant promotion ou retour arrière.
 
 Le champion a ensuite été noté une seule fois sur les images jamais vues. Ces jeux de test n'ont servi à aucun choix.
 
@@ -153,7 +163,7 @@ docker compose run --rm worker python -m adhd.registry_deployment deploy
 docker compose run --rm worker python -m adhd.registry_deployment restore-exercise
 ```
 
-Avant d'être servie, une version doit franchir les barrières de `configs/service.yaml` : classement minimal, décision non constante, fichier et recette de préparation vérifiés. Un challenger peut d'abord recevoir 10 % des demandes. Il n'est promu que s'il égale le champion, sans erreur ni lenteur. Chaque changement est inscrit dans un journal, visible dans l'onglet « Modèles » du tableau de bord. Si le modèle servi ne correspond plus à l'étiquette, une alerte est émise.
+Tout ceci est automatique (tâche `automate`, toutes les 5 minutes) ; les commandes ci-dessus restent utiles pour un contrôle ponctuel. Avant d'être servie, une version doit franchir les barrières de `configs/service.yaml` : classement minimal, décision non constante, fichier et recette de préparation vérifiés. Un challenger reçoit d'abord 10 % des IRM (canary), puis 50 % (A/B testing). Il n'est promu que s'il fait au moins aussi bien que le champion, sans erreur ni lenteur. Chaque changement est inscrit dans un journal, visible dans l'onglet « Modèles » du tableau de bord. Si le modèle servi ne correspond plus à l'étiquette, une alerte est émise.
 
 ## Surveillance et coûts
 
@@ -162,13 +172,9 @@ Chaque tâche enregistre sa durée et sa mémoire. Le pipeline en tire une estim
 La dérive est suivie à deux niveaux :
 
 - **un contrôle simple, automatique**, toutes les 5 minutes : il compare la moyenne de quatre mesures des images reçues à celle de l'entraînement ;
-- **un rapport Evidently, à la demande** : il compare la répartition complète de ces mesures et produit un rapport illustré.
+- **un rapport Evidently, automatique une fois par jour**, dans sa propre boîte Docker : il compare la répartition complète de ces mesures et produit un rapport illustré. Une dérive crée une alerte.
 
-```bash
-docker compose --profile monitoring run --rm drift-report
-```
-
-Le rapport est écrit dans `reports/compact/evidently/` et résumé dans le tableau de bord.
+Le rapport est écrit dans `reports/compact/evidently/` et résumé dans le tableau de bord. Avant chaque entraînement, le quota GPU de la semaine et le budget du mois sont vérifiés ; un rapport de coûts complet est écrit chaque jour.
 
 ## Résultats observés au 7 octobre 2026
 
@@ -231,7 +237,13 @@ Référence : The ADHD-200 Consortium, « The ADHD-200 Consortium: a model to ad
 
 | Document | Contenu |
 | --- | --- |
-| [docs/model_card.md](docs/model_card.md) | Fiche d'identité du modèle : données, résultats, limites |
+| [docs/cahier_des_charges.md](docs/cahier_des_charges.md) | Le besoin (fictif) de l'entreprise et la réponse, exigence par exigence |
+| [docs/donnees_et_preparation.md](docs/donnees_et_preparation.md) | Rapport sur les données et leur préparation |
+| [docs/api.md](docs/api.md) | Guide de l'API : accès, entrées, sorties, erreurs |
+| [docs/architecture.md](docs/architecture.md) | L'architecture en une page : où tourne quoi, ce qui se déclenche seul |
+| [docs/model_card.md](docs/model_card.md) | Fiche d'identité du modèle : données, résultats, limites (une fiche est aussi produite seule pour chaque champion) |
+| [docs/equipe.md](docs/equipe.md) | Organisation d'équipe, parcours d'une modification, qualité |
+| [docs/veille.md](docs/veille.md) | Veille technologique : automatique chaque semaine, et ce qu'elle a changé |
 | [docs/operations.md](docs/operations.md) | Installation détaillée, Kaggle, modèles, sauvegardes |
 | [docs/decisions.md](docs/decisions.md) | Décisions prises et leurs raisons |
 | [docs/bloc3_cloture.md](docs/bloc3_cloture.md) | Correspondance avec les 21 points de la grille du bloc 3 |

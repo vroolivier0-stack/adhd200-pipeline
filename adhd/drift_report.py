@@ -15,8 +15,10 @@ Référence : les images d'entraînement du paquet envoyé à Kaggle.
 Courant   : les images reçues et prédites, lues dans la base de données.
 
 Ce programme tourne dans sa propre boîte Docker (voir Dockerfile.evidently),
-pour que les outils d'Evidently ne se mélangent pas avec ceux du pipeline :
-    docker compose --profile monitoring run --rm drift-report
+pour que les outils d'Evidently ne se mélangent pas avec ceux du pipeline.
+Automatique : chaque jour, Airflow (DAG adhd_monitoring, tâche drift_report) dépose
+une tâche « drift_report » ; l'exécutant de cette boîte (mode worker) la prend et
+produit le rapport. Une dérive détectée crée une alerte visible au tableau de bord.
 
 Une dérive signale que les DONNÉES ont changé. Elle ne prouve pas que le modèle
 se trompe : pour cela, il faut le vrai diagnostic.
@@ -106,15 +108,22 @@ def drifted_share(report):
     return float(value.get("share", 0.0)), int(value.get("count", 0))
 
 
-def main():
-    import evidently
-    from evidently import DataDefinition, Dataset, Report
-    from evidently.presets import DataDriftPreset
+def connect():
+    import psycopg
+    from psycopg.rows import dict_row
+    dsn = Path(os.environ.get("APP_DSN_FILE", "/run/secrets/app_dsn")).read_text().strip()
+    return psycopg.connect(dsn, connect_timeout=10, row_factory=dict_row)
 
+
+def main():
     threshold = float(os.environ.get("DRIFT_THRESHOLD", "0.5"))
     reference, current = reference_table(), current_table()
     if len(current) < 5:
-        raise SystemExit(f"Pas assez d'images reçues pour un rapport ({len(current)}).")
+        return {"status": "not_enough_images", "current_images": int(len(current))}
+
+    import evidently
+    from evidently import DataDefinition, Dataset, Report
+    from evidently.presets import DataDriftPreset
 
     result = Report([DataDriftPreset()]).run(
         current_data=Dataset.from_pandas(current[COLUMNS], data_definition=DataDefinition()),
@@ -142,8 +151,42 @@ def main():
         "limit": "Dérive des données d'entrée, distincte de la performance du modèle.",
     }
     (folder / "latest.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    if summary["drift_detected"]:
+        from psycopg.types.json import Jsonb
+        with connect() as connection:
+            connection.execute("INSERT INTO events(id,kind,body) VALUES (%s,'alert',%s) ON CONFLICT DO NOTHING",
+                               ("evidently_" + stamp, Jsonb({"code": "evidently_drift", "drifted_columns": count,
+                                                             "columns": len(COLUMNS), "report": html.name})))
     print(json.dumps(summary, ensure_ascii=False))
+    return {"status": "reported", "drift_detected": summary["drift_detected"], "html": html.name}
+
+
+def worker():
+    """Exécutant d'Evidently : prend les tâches « drift_report » déposées chaque jour par Airflow."""
+    import time
+    from psycopg.types.json import Jsonb
+    while True:
+        with connect() as connection:
+            connection.execute("UPDATE jobs SET status=CASE WHEN attempts>=3 THEN 'failed' ELSE 'queued' END "
+                               "WHERE kind='drift_report' AND status='running' AND lease_at<now()-interval '30 minutes'")
+            job = connection.execute("SELECT * FROM jobs WHERE kind='drift_report' AND status='queued' AND attempts<3 "
+                                     "ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1").fetchone()
+            if job:
+                connection.execute("UPDATE jobs SET status='running',attempts=attempts+1,lease_at=now() WHERE id=%s", (job["id"],))
+        if not job:
+            time.sleep(30)
+            continue
+        try:
+            result = main()
+            with connect() as connection:
+                connection.execute("UPDATE jobs SET status='succeeded',result=%s WHERE id=%s", (Jsonb(result), job["id"]))
+        except Exception as error:
+            with connect() as connection:
+                connection.execute("UPDATE jobs SET status=%s,error=%s WHERE id=%s",
+                                   ("failed" if job["attempts"] + 1 >= 3 else "queued", type(error).__name__, job["id"]))
+            time.sleep(60)
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    worker() if sys.argv[1:] == ["worker"] else main()

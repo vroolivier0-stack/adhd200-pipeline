@@ -224,24 +224,31 @@ def import_model(folder):
 def simulate(split_file,size=3,corrupt=False,site='Brown'):
     # Arrivée SIMULÉE : comme un hôpital, le lot fournit le numéro de dossier (patient_id).
     # C'est l'étape de collecte qui le remplace par un code brouillé avec la clé secrète.
+    # site='reserve' : nouveaux patients diagnostiqués (réserve de réentraînement), envoyés AVEC leur diagnostic.
     from .identity import patient_from_path
     reserves={'Brown':('arrivals_reserve','arrivals_reserve'),'WashU':('controls_external','evaluation_only')}
-    if site not in reserves:raise ValueError('Hôpital non réservé aux arrivées')
-    wanted,cohort=reserves[site]
+    if site not in reserves and site!='reserve':raise ValueError('Hôpital non réservé aux arrivées')
     split=read(split_file)
     if split.get('split_version')!='split_v2' or not 1<=size<=9:raise ValueError('Manifeste v2 et taille 1 à 9 requis')
     incoming=root()/'incoming';incoming.mkdir(parents=True,exist_ok=True,mode=0o700);used=set()
     for p in incoming.glob('*/manifest.json'):used.update(r['sha256'] for r in read(p)['files'])
-    rows=[r for r in split['records'] if r['split']==wanted and r['site']==site and r['source_sha256'] not in used][:size]
+    if site=='reserve':
+        from .automation import retraining_reserve
+        rows=[r for r in retraining_reserve() if r['source_sha256'] not in used][:size];cohort='new_labeled'
+    else:
+        wanted,cohort=reserves[site]
+        rows=[r for r in split['records'] if r['split']==wanted and r['site']==site and r['source_sha256'] not in used][:size]
     if not rows:raise ValueError('Réserve épuisée')
     with tempfile.TemporaryDirectory(prefix='.staging_',dir=incoming) as directory:
         staging=Path(directory);records=[]
         for i,row in enumerate(rows):
             source=safe(root()/'raw',row['source_relative_path'])
             if fingerprint(source)!=row['source_sha256']:raise ValueError('Source modifiée')
-            name=f'image_{i}.nii.gz';shutil.copyfile(source,staging/name);records.append({'file':name,'sha256':fingerprint(staging/name),'patient_id':patient_from_path(row['source_relative_path']),'site':site,'cohort':cohort})
+            name=f'image_{i}.nii.gz';shutil.copyfile(source,staging/name);record={'file':name,'sha256':fingerprint(staging/name),'patient_id':patient_from_path(row['source_relative_path']),'site':row['site'],'cohort':cohort}
+            if site=='reserve':record['target']=int(row['target'])
+            records.append(record)
         if corrupt:
-            (staging/'corrupt.nii.gz').write_bytes(b'corrupt synthetic test '+uuid.uuid4().hex.encode());records.append({'file':'corrupt.nii.gz','sha256':fingerprint(staging/'corrupt.nii.gz'),'subject':'synthetic_test','site':site,'cohort':'synthetic'})
+            (staging/'corrupt.nii.gz').write_bytes(b'corrupt synthetic test '+uuid.uuid4().hex.encode());records.append({'file':'corrupt.nii.gz','sha256':fingerprint(staging/'corrupt.nii.gz'),'subject':'synthetic_test','site':rows[0]['site'],'cohort':'synthetic'})
         save_json(staging/'manifest.json',{'schema_version':1,'files':records,'simulation':True});(staging/'READY').write_text('complete\n');identifier=fingerprint(staging/'manifest.json');staging.rename(incoming/identifier)
     return {'batch':identifier,'count':len(records),'simulation':True}
 
@@ -270,7 +277,7 @@ def kernel(destination,kernel_id,dataset):
 work=pathlib.Path('/kaggle/working/code');work.mkdir(exist_ok=True)
 with zipfile.ZipFile(io.BytesIO(base64.b64decode({payload!r}))) as z:z.extractall(work)
 sys.path.insert(0,str(work));os.chdir(work)
-os.environ['PIPELINE_CONFIG']=str(work/'configs/pipeline.yaml')
+os.environ['PIPELINE_CONFIG']=str(work/'configs/pipeline.yaml');os.environ['SERVICE_CONFIG']=str(work/'configs/service.yaml')
 subprocess.run([sys.executable,'-m','pip','install','mlflow','PyYAML'],check=True)
 from kaggle_secrets import UserSecretsClient
 os.environ['MLFLOW_TRACKING_URI']='https://dagshub.com/vroolivier0/adhd200-pipeline.mlflow'
@@ -292,6 +299,9 @@ files=list(pathlib.Path('/kaggle/input').rglob('dataset.csv'))
 if len(files)!=1:raise RuntimeError('Un seul paquet requis')
 from adhd.cli import campaign
 campaign(files[0].parent,pathlib.Path('/kaggle/working/runs'))
+# Fin automatique : publier chaque essai, choisir par règle, poser l'étiquette MLflow.
+from adhd.registry_deployment import finalize_campaign
+print(finalize_campaign(pathlib.Path('/kaggle/working/runs')))
 '''
     (destination/'kernel.py').write_text(code);save_json(destination/'kernel-metadata.json',{'id':kernel_id,'title':'ADHD200 compact training','code_file':'kernel.py','language':'python','kernel_type':'script','is_private':True,'enable_gpu':True,'enable_internet':True,'dataset_sources':[dataset],'competition_sources':[],'kernel_sources':[]});return str(destination)
 
@@ -309,35 +319,6 @@ def campaign(package,output):
             run(SimpleNamespace(package=Path(package),config=cfg,model=model,output_root=Path(output),resume=None,learning_rate=rate,seed=42,inspect=False))
     return {'runs':count,'test_used':False}
 
-def submit_retraining(snapshot_file):
-    """Construire un nouveau paquet, validation inchangée, puis soumettre Kaggle."""
-    snapshot=read(snapshot_file);base=safe(root(),os.environ.get('TRAINING_PACKAGE','export_kaggle/kaggle_20261005T203927Z_b2f6a09d'));info,rows=verify(base)
-    protected={r['pseudo_id'] for r in read(root()/'reports/private/split_private_20261005T191224Z_fc7dc57c.json')['records']}
-    if len(snapshot['rows'])<20:raise ValueError('Au moins vingt nouveaux sujets étiquetés requis')
-    identifier=fingerprint(snapshot_file);folder=root()/'export_kaggle/compact_retraining'/identifier
-    if not folder.exists():
-        folder.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
-        with tempfile.TemporaryDirectory(dir=folder.parent) as directory:
-            staging=Path(directory)/'package';shutil.copytree(base,staging);seen=set()
-            for row in snapshot['rows']:
-                if row['subject'] in protected|seen or row['site'] not in {'KKI','NYU','OHSU','PEK','Pittsburgh'} or row['target'] not in (0,1):raise ValueError('Patient protégé, répété ou invalide')
-                seen.add(row['subject']);path=safe(root(),row['prepared_ref'])
-                if fingerprint(path)!=row['prepared_sha']:raise ValueError('Volume changé')
-                volume(path);name=f'images/image_{len(rows)+1:06d}.npz';shutil.copyfile(path,staging/name);rows.append({'image_id':Path(name).stem,'file':name,'split':'train','target':str(row['target']),'site':row['site'],'sha256':fingerprint(staging/name)})
-            with (staging/'dataset.csv').open('w',newline='') as stream:
-                writer=csv.DictWriter(stream,fieldnames=['image_id','file','split','target','site','sha256']);writer.writeheader();writer.writerows(rows)
-            classes=Counter(r['target'] for r in rows if r['split']=='train');info.update(groups=dict(Counter(r['split'] for r in rows)),dataset_csv_sha256=fingerprint(staging/'dataset.csv'),train_positive_weight_reference=classes['0']/classes['1'],train_patient_classes={'controls':classes['0'],'adhd':classes['1']})
-            save_json(staging/'dataset_info.json',info);verify(staging);staging.rename(folder)
-    review=root()/'reference/compact/transfer_reviews'/(fingerprint(folder/'dataset.csv')+'.json');gate(folder,review)
-    os.environ['KAGGLE_USERNAME']=secret('KAGGLE_USERNAME');os.environ['KAGGLE_KEY']=secret('KAGGLE_KEY');slug=os.environ['KAGGLE_DATASET'];kernel_id=os.environ['KAGGLE_KERNEL']
-    if slug.split('/')[0]!=os.environ['KAGGLE_USERNAME'] or kernel_id.split('/')[0]!=os.environ['KAGGLE_USERNAME']:raise ValueError('Compte Kaggle différent')
-    with tempfile.TemporaryDirectory() as directory:
-        upload=Path(directory)/'package';shutil.copytree(folder,upload);save_json(upload/'dataset-metadata.json',{'id':slug,'title':'ADHD200 private training','licenses':[{'name':os.environ.get('KAGGLE_LICENSE','other')}]})
-        subprocess.run(['kaggle','datasets','version','-p',str(upload),'-m',identifier,'--dir-mode','zip'],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-    code=kernel(root()/'reference/compact/kernels'/identifier,kernel_id,slug);subprocess.run(['kaggle','kernels','push','-p',code],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-    from .utils import event
-    event('retraining',{'snapshot':str(Path(snapshot_file).relative_to(root())),'submitted':True},'submitted_'+identifier);return {'submitted':True,'kernel':kernel_id}
-
 def holdout(report_file, processed_root, release_folder, output):
     import torch
     import nibabel as nib
@@ -347,8 +328,12 @@ def holdout(report_file, processed_root, release_folder, output):
     base=safe(processed_root,report['output_directory']);model=create_model(manifest['architecture'],**manifest['parameters']).eval();weights=load_checkpoint(Path(release_folder)/'best.pt')
     if fingerprint(Path(release_folder)/'best.pt')!=manifest['weights_sha256']:raise ValueError('Poids modifiés')
     model.load_state_dict(weights['model_state']);torch.set_num_threads(2);groups={};seen=set()
+    from .automation import retraining_reserve
+    reserved={r['pseudo_id'] for r in retraining_reserve()};excluded=0
     for row in report['prepared_records']:
         if row['split'] not in {'test_internal','test_external','controls_external'}:continue
+        # Les patients de la réserve de réentraînement ne comptent plus dans les tests, pour aucun modèle.
+        if row['pseudo_id'] in reserved:excluded+=1;continue
         if row['pseudo_id'] in seen:raise ValueError('Sujet répété dans le test')
         seen.add(row['pseudo_id']);path=safe(base,row['prepared_relative_path'])
         if fingerprint(path)!=row['prepared_sha256']:raise ValueError('Volume modifié')
@@ -358,7 +343,7 @@ def holdout(report_file, processed_root, release_folder, output):
         groups.setdefault(row['split'],[]).append((row['target_binary'],score,row['site']))
     if not groups:raise ValueError('Aucun groupe de test')
     results={name:grouped_metrics([r[0] for r in rows],[r[1] for r in rows],[r[2] for r in rows],manifest['threshold']) for name,rows in groups.items()}
-    save_json(output,{'model_sha256':manifest['weights_sha256'],'preparation_report_sha256':fingerprint(report_file),'groups':results,'model_selection_performed':False});return {'report':str(output),'groups':list(groups)}
+    save_json(output,{'model_sha256':manifest['weights_sha256'],'preparation_report_sha256':fingerprint(report_file),'groups':results,'model_selection_performed':False,'excluded_retraining_reserve':excluded});return {'report':str(output),'groups':list(groups)}
 
 def benchmark(ids,repeats):
     from .utils import http
@@ -375,14 +360,13 @@ def main():
     sub.add_parser('db-init');sub.add_parser('worker')
     p=sub.add_parser('verify');p.add_argument('package',type=Path)
     p=sub.add_parser('compatibility');p.add_argument('package',type=Path);p.add_argument('split',type=Path);p.add_argument('export_report',type=Path)
-    p=sub.add_parser('simulate');p.add_argument('split',type=Path);p.add_argument('--size',type=int,default=3);p.add_argument('--corrupt',action='store_true');p.add_argument('--site',choices=('Brown','WashU'),default='Brown')
+    p=sub.add_parser('simulate');p.add_argument('split',type=Path);p.add_argument('--size',type=int,default=3);p.add_argument('--corrupt',action='store_true');p.add_argument('--site',choices=('Brown','WashU','reserve'),default='Brown');p.add_argument('--lots',type=int,default=1)
     p=sub.add_parser('identity-check');p.add_argument('split',type=Path)
     sub.add_parser('costs')
     p=sub.add_parser('intake');p.add_argument('step',choices=('technical_profile','validate_dataset','match_phenotypes','bias_audit','split_dataset'));p.add_argument('arguments',nargs=argparse.REMAINDER)
     p=sub.add_parser('import-model');p.add_argument('folder',type=Path)
     p=sub.add_parser('kernel');p.add_argument('output',type=Path);p.add_argument('--id',required=True);p.add_argument('--dataset',required=True)
     p=sub.add_parser('campaign');p.add_argument('package',type=Path);p.add_argument('output',type=Path)
-    p=sub.add_parser('retrain');p.add_argument('snapshot',type=Path)
     p=sub.add_parser('transfer-check');p.add_argument('package',type=Path);p.add_argument('review',type=Path)
     p=sub.add_parser('holdout');p.add_argument('report',type=Path);p.add_argument('processed_root',type=Path);p.add_argument('release',type=Path);p.add_argument('output',type=Path)
     p=sub.add_parser('benchmark');p.add_argument('ids',nargs='+');p.add_argument('--repeats',type=int,default=10)
@@ -396,7 +380,9 @@ def main():
         return worker()
     elif args.command=='verify':result={'groups':verify(args.package)[0]['groups']}
     elif args.command=='compatibility':result=compatibility(args.package,args.split,args.export_report)
-    elif args.command=='simulate':result=simulate(args.split,args.size,args.corrupt,args.site)
+    elif args.command=='simulate':
+        if not 1<=args.lots<=5:raise ValueError('1 à 5 lots')
+        result=[simulate(args.split,args.size,args.corrupt,args.site) for _ in range(args.lots)]
     elif args.command=='identity-check':result=identity_check(args.split)
     elif args.command=='costs':
         from .costs import report
@@ -411,7 +397,6 @@ def main():
     elif args.command=='import-model':result=import_model(args.folder)
     elif args.command=='kernel':result={'directory':kernel(args.output,args.id,args.dataset)}
     elif args.command=='campaign':result=campaign(args.package,args.output)
-    elif args.command=='retrain':result=submit_retraining(args.snapshot)
     elif args.command=='holdout':result=holdout(args.report,args.processed_root,args.release,args.output)
     elif args.command=='benchmark':result=benchmark(args.ids,args.repeats)
     else:result={'reviewed':gate(args.package,args.review)}

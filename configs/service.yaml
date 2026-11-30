@@ -12,7 +12,17 @@ standardized_shift_threshold: 2
 performance_auc_drop: 0.10
 batch_delay_seconds: 1200
 minimum_new_training_subjects: 20
-automatic_retraining: false
+
+# --- Cycle de vie automatique (bloc 4) : aucune décision humaine, des garde-fous.
+automatic_retraining: true
+maximum_trainings_per_week: 2      # plafond (quota GPU Kaggle gratuit)
+training_timeout_hours: 12         # au-delà : entraînement considéré en échec, alerte
+retraining_reserve_size: 40        # nouveaux patients diagnostiqués, pris dans le test interne (24 témoins, 16 ADHD)
+training_package: export_kaggle/kaggle_20261005T203927Z_b2f6a09d   # paquet revu au bloc 3 (phase F)
+# Évaluation automatique d'un nouveau champion sur les tests (rapport seulement). Laissés vides :
+# le rapport de préparation des tests (bloc 3) et son dossier de volumes sont retrouvés automatiquement.
+holdout_report: null
+holdout_processed_root: null
 
 # --- Coûts : HYPOTHÈSES de tarif, à ajuster. Les durées, elles, sont mesurées par le pipeline.
 costs:

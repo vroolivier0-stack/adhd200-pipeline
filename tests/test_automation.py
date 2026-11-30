@@ -1,0 +1,161 @@
+"""Tests du cycle de vie automatique (bloc 4), sans réseau, sans Kaggle ni MLflow réels."""
+import os
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import yaml
+
+from adhd import rules
+
+ROOT = Path(__file__).resolve().parents[1]
+POLICY = {"minimum_auc": .55, "minimum_balanced_accuracy": .50, "training_timeout_hours": 12,
+          "maximum_trainings_per_week": 2, "minimum_new_training_subjects": 20}
+CONFUSION = {"true_negatives": 38, "false_positives": 33, "false_negatives": 16, "true_positives": 32}
+
+
+def metrics(auc, balanced=.6, confusion=CONFUSION):
+    return {"roc_auc": auc, "balanced_accuracy": balanced, "confusion": dict(confusion)}
+
+
+class AutomationTests(unittest.TestCase):
+    def test_continuous_deployment_after_tests_on_push_to_main_only(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/pipeline.yml").read_text())
+        triggers = workflow.get("on", workflow.get(True))
+        self.assertNotIn("workflow_dispatch", triggers)          # aucun lancement manuel
+        deploy = workflow["jobs"]["deploy"]
+        self.assertEqual(deploy["needs"], "test")                  # seulement après les tests réussis
+        self.assertEqual(deploy["if"], "github.event_name == 'push' && github.ref == 'refs/heads/main'")
+        self.assertIn("self-hosted", deploy["runs-on"])            # sur la machine de production
+        self.assertFalse((ROOT / ".github/workflows/retrain.yml").exists())   # plus de réentraînement manuel
+
+    def test_kaggle_settings_survive_each_automatic_install(self):
+        import deploy
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            old, new, data = base / "old", base / "new", base / "data"
+            old.mkdir(); new.mkdir()
+            (old / ".env").write_text("ADHD_DATA=x\nKAGGLE_DATASET=owner/adhd200-private\nKAGGLE_KERNEL=owner/adhd200-training\n")
+            deploy.carry_settings(old, data)
+            deploy.prepare(new, data)
+            env = (new / ".env").read_text()
+            self.assertIn("KAGGLE_DATASET=owner/adhd200-private\n", env)
+            self.assertIn("KAGGLE_KERNEL=owner/adhd200-training\n", env)
+            (old / ".env").write_text("KAGGLE_DATASET=other/changed\n")   # une valeur conservée n'est pas écrasée
+            deploy.carry_settings(old, data)
+            self.assertIn("owner/adhd200-private", (data / "secrets/compact_runtime/kaggle_dataset").read_text())
+
+    def test_version_chosen_by_rule_without_human(self):
+        candidates = [{"version": "5", "validation": metrics(.66)},
+                      {"version": "6", "validation": metrics(.71)},
+                      {"version": "7", "validation": metrics(.90, confusion={**CONFUSION, "true_positives": 0, "false_positives": 0})},
+                      {"version": "8", "validation": metrics(.50)}]
+        self.assertEqual(rules.choose_version(candidates, POLICY)["version"], "6")   # 7 : constant ; 8 : sous le seuil
+        self.assertIsNone(rules.choose_version(candidates[2:], POLICY))
+        self.assertEqual(rules.alias_for_new_version({}), "champion")
+        self.assertEqual(rules.alias_for_new_version({"champion": "3"}), "challenger")
+
+    def test_training_requests_are_unique_sequential_and_capped(self):
+        day = 86400
+        self.assertEqual(rules.training_decision([], "a", 0, POLICY), "submit")
+        history = [{"stage": "requested", "identifier": "a", "at": 0}]
+        self.assertEqual(rules.training_decision(history, "a", day, POLICY), "already_requested")
+        self.assertEqual(rules.training_decision(history, "b", 3600, POLICY), "training_in_progress")
+        history.append({"stage": "completed", "identifier": "a", "at": 7200})
+        self.assertEqual(rules.training_decision(history, "b", 3 * 3600, POLICY), "submit")
+        history.append({"stage": "requested", "identifier": "b", "at": 3 * 3600})
+        history.append({"stage": "completed", "identifier": "b", "at": 4 * 3600})
+        self.assertEqual(rules.training_decision(history, "c", day, POLICY), "weekly_limit")
+        self.assertEqual(rules.training_decision(history, "c", 8 * day, POLICY), "submit")
+
+    def test_retraining_due_only_with_twenty_new_diagnosed_patients(self):
+        self.assertFalse(rules.retraining_due(19, 0, POLICY))
+        self.assertTrue(rules.retraining_due(20, 0, POLICY))
+        self.assertFalse(rules.retraining_due(25, 20, POLICY))
+        self.assertTrue(rules.retraining_due(40, 20, POLICY))
+
+    def test_training_progress_detects_end_and_timeout(self):
+        history = [{"stage": "requested", "identifier": "a", "at": 0, "registry_max_version": 4}]
+        self.assertEqual(rules.training_progress(history, 4, 3600, POLICY), [])
+        self.assertEqual(rules.training_progress(history, 5, 3600, POLICY), [("a", "completed")])
+        self.assertEqual(rules.training_progress(history, 4, 13 * 3600, POLICY), [("a", "timeout")])
+        history.append({"stage": "failed", "identifier": "a", "at": 60})
+        self.assertEqual(rules.training_progress(history, 5, 3600, POLICY), [])
+
+    def test_reserve_is_stable_stratified_and_from_internal_test_only(self):
+        records = [{"pseudo_id": f"sub_{i:04d}", "split": "test_internal", "target_binary": int(i < 48), "site": "KKI"}
+                   for i in range(119)]
+        records += [{"pseudo_id": f"tr_{i}", "split": "train", "target_binary": i % 2, "site": "NYU"} for i in range(50)]
+        first = rules.select_reserve(records, 40)
+        self.assertEqual(first, rules.select_reserve(list(reversed(records)), 40))
+        self.assertEqual(len(first), 40)
+        self.assertEqual(sum(r["target_binary"] for r in first), 16)
+        self.assertTrue(all(r["split"] == "test_internal" for r in first))
+
+    def test_automatic_transfer_check_refuses_any_change_of_reviewed_properties(self):
+        info = {"contains_test_data": False, "preprocessing": {"recipe_version": "v1"}, "compatibility": {"recipe_hash": "h"}}
+        base = [{"image_id": "image_000001", "file": "images/image_000001.npz", "split": "train", "target": "0", "site": "KKI", "sha256": "a"},
+                {"image_id": "image_000002", "file": "images/image_000002.npz", "split": "validation", "target": "1", "site": "NYU", "sha256": "b"}]
+        added = {"image_id": "image_000003", "file": "images/image_000003.npz", "split": "train", "target": "1", "site": "OHSU", "sha256": "c"}
+        self.assertEqual(rules.compare_packages(base, info, base + [added], info), [])
+        self.assertIn("aucune_nouvelle_image", rules.compare_packages(base, info, base, info))
+        self.assertIn("validation_modifiee", rules.compare_packages(base, info, base + [dict(added, split="validation")], info))
+        self.assertIn("hopital_non_autorise", rules.compare_packages(base, info, base + [dict(added, site="WashU")], info))
+        self.assertIn("ancienne_image_modifiee_ou_absente", rules.compare_packages(base, info, [base[0], dict(base[1], sha256="z"), added], info))
+        self.assertIn("recette_differente", rules.compare_packages(base, info, base + [added], dict(info, preprocessing={"recipe_version": "v2"})))
+        self.assertIn("donnees_de_test", rules.compare_packages(base, info, base + [added], dict(info, contains_test_data=True)))
+
+    def test_registry_without_challenger_is_aligned_and_deployable(self):
+        from adhd.registry_deployment import check_registry, deploy_from_registry
+        from adhd.utils import save_json, read
+        wanted = {"champion": SimpleNamespace(version="3", run_id="run3"), "challenger": None}
+        valid = metrics(.70)
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            save_json(base / "models/compact/local3/release.json", {"mlflow_version": "3", "mlflow_run": "run3"})
+            with patch("adhd.registry_deployment.root", return_value=base), patch("adhd.registry_deployment.client"), \
+                 patch("adhd.registry_deployment.desired_versions", return_value=wanted), \
+                 patch("adhd.registry_deployment.fetch_release", return_value="local3"), \
+                 patch("adhd.registry_deployment.event"), patch("adhd.service.state", return_value={}), \
+                 patch("adhd.service.load", return_value=(None, {"validation": valid})), \
+                 patch("adhd.utils.settings", return_value=POLICY):
+                applied = deploy_from_registry()
+                self.assertEqual(applied["registry_versions"], {"champion": "3"})
+                self.assertIsNone(applied["catalog_challenger"])
+                with patch("adhd.service.state", return_value=read(base / "models/compact/deployment.json")):
+                    self.assertEqual(check_registry()["status"], "aligned")
+
+    def test_kernel_finishes_by_rule_based_labelling(self):
+        from adhd.cli import kernel
+        with tempfile.TemporaryDirectory() as directory:
+            source = (Path(kernel(directory, "owner/kernel", "owner/dataset")) / "kernel.py").read_text()
+        self.assertIn("finalize_campaign", source)
+        self.assertIn("SERVICE_CONFIG", source)
+
+    def test_service_settings_enable_automatic_retraining_with_limits(self):
+        settings = yaml.safe_load((ROOT / "configs/service.yaml").read_text())
+        self.assertIs(settings["automatic_retraining"], True)
+        self.assertGreaterEqual(settings["maximum_trainings_per_week"], 1)
+        self.assertEqual(settings["retraining_reserve_size"], 40)
+        self.assertGreaterEqual(settings["minimum_new_training_subjects"], 20)
+
+    def test_test_evaluation_inputs_are_found_without_configuration(self):
+        from adhd import automation
+        from adhd.utils import save_json
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            (base / "historical/processed/compact/run_tests").mkdir(parents=True)
+            save_json(base / "reports/compact/private/train_only.json", {"summary": {"failed": 0}, "output_directory": "run_tests",
+                      "prepared_records": [{"split": "train"}]})
+            save_json(base / "reports/compact/private/tests.json", {"summary": {"failed": 0}, "output_directory": "run_tests",
+                      "prepared_records": [{"split": "test_internal"}, {"split": "controls_external"}]})
+            with patch("adhd.automation.root", return_value=base), patch("adhd.automation.settings", return_value={}):
+                report, processed = automation.find_holdout_inputs()
+            self.assertEqual(report.name, "tests.json")
+            self.assertEqual(processed, base / "historical/processed/compact")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -31,7 +31,15 @@ def collect():
                 if row['site'] not in SITE_CODES or row['cohort'] not in {'arrivals_reserve','evaluation_only','new_labeled','synthetic'}:raise ValueError('Provenance invalide')
                 # Pseudonymisation dans le flux : un numéro de dossier (patient_id) est remplacé ici par un code
                 # calculé avec la clé secrète. Seul ce code est enregistré en base ; un identifiant en clair est refusé.
-                clean.append({'file':row['file'],'sha256':row['sha256'],'subject':subject_for(row,secret_key),'site':row['site'],'cohort':row['cohort']})
+                entry={'file':row['file'],'sha256':row['sha256'],'subject':subject_for(row,secret_key),'site':row['site'],'cohort':row['cohort']}
+                # Diagnostic transmis par l'hôpital avec le lot : accepté seulement pour de nouveaux patients
+                # d'un hôpital d'entraînement, jamais pour un patient déjà utilisé (protection contre les fuites).
+                if 'target' in row:
+                    from .automation import protected_subjects
+                    from .rules import TRAINING_SITES
+                    if row['cohort']!='new_labeled' or row['target'] not in (0,1) or row['site'] not in TRAINING_SITES or entry['subject'] in protected_subjects():raise ValueError('Diagnostic refusé')
+                    entry['target']=row['target']
+                clean.append(entry)
             identifier=fingerprint(folder/'manifest.json');backup=root()/'arrivals/raw'/identifier
             backup.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
             if not backup.exists():
@@ -48,6 +56,7 @@ def collect():
                     conn.execute('INSERT INTO items(id,batch_id,subject,site,cohort,raw_ref) VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING',(row['sha256'],identifier,row['subject'],row['site'],row['cohort'],(backup/row['file']).relative_to(root()).as_posix()))
                     old=conn.execute('SELECT subject,site,cohort FROM items WHERE id=%s',(row['sha256'],)).fetchone()
                     if old['subject']!=row['subject'] or old['site']!=row['site'] or old['cohort']!=row['cohort']:raise ValueError('Association contradictoire')
+                    if 'target' in row:conn.execute("INSERT INTO labels(item_id,target,purpose,source) VALUES (%s,%s,'new_training','diagnostic transmis avec le lot') ON CONFLICT DO NOTHING",(row['sha256'],row['target']))
             save_json(folder/'RECEIVED.json',{'id':identifier,'raw_preserved':True});batches.append(identifier)
         except (OSError,ValueError,KeyError) as error:
             key=hashlib.sha256(folder.name.encode()).hexdigest()
@@ -105,7 +114,7 @@ def monitor():
         with db() as conn:
             rows=conn.execute("SELECT * FROM (SELECT DISTINCT ON (i.subject) i.subject,i.features,b.created_at FROM items i JOIN batches b ON b.id=i.batch_id WHERE i.status='predicted' AND i.cohort!='synthetic' ORDER BY i.subject,b.created_at DESC) s ORDER BY created_at DESC LIMIT 100").fetchall()
             labels=conn.execute("SELECT * FROM (SELECT DISTINCT ON (i.subject) i.subject,i.site,l.target,p.score,p.created_at FROM predictions p JOIN items i ON i.id=p.item_id JOIN labels l ON l.item_id=i.id WHERE p.version=%s AND i.cohort!='synthetic' ORDER BY i.subject,p.created_at DESC) s ORDER BY created_at DESC LIMIT 100",(current['champion'],)).fetchall()
-            new=conn.execute("SELECT DISTINCT ON (i.subject) i.subject,i.site,i.prepared_ref,i.prepared_sha,l.target FROM items i JOIN labels l ON i.id=l.item_id WHERE l.purpose='new_training' AND i.cohort='new_labeled' ORDER BY i.subject,i.id").fetchall()
+            new=conn.execute("SELECT DISTINCT ON (i.subject) i.subject,i.site,i.prepared_ref,i.prepared_sha,i.recipe,l.target FROM items i JOIN labels l ON i.id=l.item_id WHERE l.purpose='new_training' AND i.cohort='new_labeled' AND i.prepared_ref IS NOT NULL ORDER BY i.subject,i.id").fetchall()
         report={'version':current['champion'],'subjects':len(rows),'input_drift':None,'performance':None};detected=False
         if len(rows)>=policy['minimum_monitoring_subjects']:
             values=np.asarray([[r['features'][k] for k in keys] for r in rows]);shift=np.abs(values.mean(0)-reference['mean'])/np.maximum(reference['std'],1e-4)
@@ -116,12 +125,17 @@ def monitor():
             detected=detected or report['performance']['global']['roc_auc']<manifest['validation']['roc_auc']-policy['performance_auc_drop']
         if detected:
             event('alert',{'code':'drift_or_performance_drop','limit':'Changement de centre/population et faible effectif à examiner.'},'drift_'+current['champion'])
-            if len(new)>=policy['minimum_new_training_subjects']:
-                snapshot={'rows':new,'champion':current['champion'],'test_used':False};identifier=hashlib.sha256(json.dumps(snapshot,sort_keys=True).encode()).hexdigest();path=root()/'reference/compact/retraining'/(identifier+'.json')
-                save_json(path,snapshot);event('retraining',{'snapshot':path.relative_to(root()).as_posix(),'subjects':len(new),'submitted':False},identifier)
-                if policy['automatic_retraining']:
-                    from .cli import submit_retraining
-                    submit_retraining(path)
+        # Réentraînement continu (CT) : déclenché par l'arrivée de nouveaux patients diagnostiqués
+        # (au moins 20 depuis la dernière demande). Une dérive ou une baisse de performance est signalée
+        # en plus ; elle ne suffit pas seule, car on ne réentraîne pas sans nouvelles données étiquetées.
+        from .automation import request_training,last_requested_subjects
+        from .rules import retraining_due
+        report['new_labeled_subjects']=len(new)
+        if retraining_due(len(new),last_requested_subjects(),policy):
+            snapshot={'rows':new,'champion':current['champion'],'test_used':False,'drift_or_performance_drop':detected};identifier=hashlib.sha256(json.dumps(snapshot,sort_keys=True).encode()).hexdigest();path=root()/'reference/compact/retraining'/(identifier+'.json')
+            save_json(path,snapshot);event('retraining',{'snapshot':path.relative_to(root()).as_posix(),'subjects':len(new),'drift_or_performance_drop':detected},identifier)
+            if policy['automatic_retraining']:
+                report['retraining']=request_training('retraining',path,len(new))
         report['limit']='Dérive descriptive distincte des performances. Brown sans cibles réelles ne fournit pas de métriques supervisées.'
     event('monitoring',report);return report
 
@@ -129,14 +143,17 @@ def worker():
     from psycopg.types.json import Jsonb
     while True:
         with db() as conn:
-            conn.execute("UPDATE jobs SET status=CASE WHEN attempts>=3 THEN 'failed' ELSE 'queued' END WHERE status='running' AND lease_at<now()-interval '30 minutes'")
+            # L'envoi d'un paquet vers Kaggle peut durer : délai de reprise plus long pour cette tâche seulement.
+            conn.execute("UPDATE jobs SET status=CASE WHEN attempts>=3 THEN 'failed' ELSE 'queued' END WHERE status='running' AND lease_at<now()-CASE WHEN kind='submit_training' THEN interval '4 hours' ELSE interval '30 minutes' END")
             job=conn.execute("SELECT * FROM jobs WHERE status='queued' AND attempts<3 ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1").fetchone()
             if job:conn.execute("UPDATE jobs SET status='running',attempts=attempts+1,lease_at=now() WHERE id=%s",(job['id'],))
         if not job:time.sleep(2);continue
         start=time.monotonic()
         try:
-            result={'collect':collect,'monitor':monitor}.get(job['kind'])
-            result=result() if result else {'prepare':prepare,'predict':predict}[job['kind']](job['payload']['batches'])
+            from .automation import tick,submit_training
+            if job['kind'] in ('collect','monitor','automate'):result={'collect':collect,'monitor':monitor,'automate':tick}[job['kind']]()
+            elif job['kind']=='submit_training':result=submit_training(job['payload'])
+            else:result={'prepare':prepare,'predict':predict}[job['kind']](job['payload']['batches'])
             with db() as conn:conn.execute("UPDATE jobs SET status='succeeded',result=%s WHERE id=%s",(Jsonb(result),job['id']))
             event('resources',{'job':job['id'],'seconds':time.monotonic()-start,'peak_process_mib':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024})
         except Exception as error:

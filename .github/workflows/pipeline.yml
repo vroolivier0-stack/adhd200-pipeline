@@ -2,7 +2,6 @@ name: Tests et déploiement local
 on:
   push: {branches: [main]}
   pull_request:
-  workflow_dispatch:
 permissions: {contents: read}
 concurrency: {group: "pipeline-${{ github.ref }}", cancel-in-progress: false}
 jobs:
@@ -27,7 +26,8 @@ jobs:
         if: always()
   deploy:
     needs: test
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    # Déploiement continu : après chaque push sur main dont les tests réussissent. Jamais pour une pull request.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, linux, adhd-wsl]
     environment: local-demo
     steps:

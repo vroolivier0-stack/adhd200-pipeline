@@ -54,7 +54,7 @@ class Predict(Strict):
     ids:list[str]=Field(min_length=1,max_length=4)
 class Job(Strict):
     key:str=Field(min_length=1,max_length=150)
-    kind:Literal['collect','prepare','predict','monitor']
+    kind:Literal['collect','prepare','predict','monitor','automate']
     payload:dict=Field(default_factory=dict)
 class Label(Strict):
     item_id:str=Field(pattern='^[0-9a-f]{64}$')
@@ -149,34 +149,15 @@ def label(body:Label):
         if not item:raise HTTPException(404,'Image absente')
         if item['cohort']=='synthetic':raise HTTPException(409,'Synthétique exclu')
         if body.purpose=='new_training':
-            protected=read(safe(root(),'reports/private/split_private_20261005T191224Z_fc7dc57c.json'))
-            if item['cohort']!='new_labeled' or item['site'] not in {'KKI','NYU','OHSU','PEK','Pittsburgh'} or item['subject'] in {r['pseudo_id'] for r in protected['records']}:raise HTTPException(409,'Patient ou centre protégé')
+            from .automation import protected_subjects
+            if item['cohort']!='new_labeled' or item['site'] not in {'KKI','NYU','OHSU','PEK','Pittsburgh'} or item['subject'] in protected_subjects():raise HTTPException(409,'Patient ou centre protégé')
         old=conn.execute('SELECT * FROM labels WHERE item_id=%s',(body.item_id,)).fetchone()
         if old and (old['target']!=body.target or old['purpose']!=body.purpose):raise HTTPException(409,'Cible contradictoire')
         conn.execute('INSERT INTO labels(item_id,target,purpose,source) VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING',(body.item_id,body.target,body.purpose,body.source))
     return {'recorded':True}
 
-def validate_candidate(metrics, policy):
-    for name in ("roc_auc", "balanced_accuracy"):
-        value = metrics.get(name)
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError("Mesure de validation absente ou invalide")
-        if not math.isfinite(value) or not 0 <= value <= 1:
-            raise ValueError("Mesure de validation non finie ou hors limites")
-    if (metrics["roc_auc"] < policy["minimum_auc"]
-        or metrics["balanced_accuracy"] < policy["minimum_balanced_accuracy"]):
-        raise ValueError("Validation insuffisante")
-    confusion = metrics.get("confusion", {})
-    keys = ("true_negatives", "false_positives",
-            "false_negatives", "true_positives")
-    counts = [confusion.get(key) for key in keys]
-    if any(type(value) is not int or value < 0 for value in counts):
-        raise ValueError("Matrice de confusion invalide")
-    tn, fp, fn, tp = counts
-    if tn + fp == 0 or fn + tp == 0:
-        raise ValueError("Deux classes réelles requises pour la validation")
-    if tp + fp == 0 or tn + fn == 0:
-        raise ValueError("Toutes les prédictions appartiennent à la même classe")
+# Règle des seuils : définie dans rules.py (aussi utilisée sur Kaggle), reprise ici.
+from .rules import validate_candidate  # noqa: E402
 
 @app.post('/deployment',dependencies=[Depends(admin)])
 def deploy(body:Deploy):
@@ -226,7 +207,7 @@ def summary():
     with db() as conn:
         counts=conn.execute('SELECT status,count(*) AS n FROM items GROUP BY status').fetchall()
         predictions=conn.execute('SELECT p.*,i.site,i.batch_id,i.subject,i.prepared_sha,i.recipe FROM predictions p JOIN items i ON i.id=p.item_id ORDER BY p.created_at DESC LIMIT 200').fetchall()
-        events=conn.execute("SELECT kind,body,created_at FROM events WHERE kind IN ('alert','monitoring','resources','retraining','registry_check') ORDER BY created_at DESC LIMIT 20").fetchall()
+        events=conn.execute("SELECT kind,body,created_at FROM events WHERE kind IN ('alert','monitoring','resources','retraining','registry_check','training','automation') ORDER BY created_at DESC LIMIT 20").fetchall()
         sites=conn.execute('SELECT site,status,count(*) AS n FROM items GROUP BY site,status ORDER BY site,status').fetchall()
         batches=conn.execute("SELECT b.id,b.created_at,b.status,b.manifest->>'simulation' AS simulation,min(i.site) AS site,count(i.id) AS images,count(*) FILTER (WHERE i.status='predicted') AS predicted,count(*) FILTER (WHERE i.status='quarantined') AS quarantined FROM batches b LEFT JOIN items i ON i.batch_id=b.id GROUP BY b.id ORDER BY b.created_at DESC LIMIT 50").fetchall()
         batch_count=conn.execute('SELECT count(*) AS n FROM batches').fetchone()['n']
@@ -253,7 +234,7 @@ def summary():
 def watchdog():
     with db() as conn:
         late=conn.execute("SELECT id FROM batches WHERE status!='complete' AND created_at<now()-(%s * interval '1 second')",(settings()['batch_delay_seconds'],)).fetchall()
-        failures=conn.execute("SELECT id FROM jobs WHERE status='failed' OR (status='running' AND lease_at<now()-interval '30 minutes')").fetchall()
+        failures=conn.execute("SELECT id FROM jobs WHERE status='failed' OR (status='running' AND lease_at<now()-CASE WHEN kind='submit_training' THEN interval '4 hours' ELSE interval '30 minutes' END)").fetchall()
     for row in late:event('alert',{'code':'batch_delay','batch':row['id']},'delay_'+row['id'])
     for row in failures:event('alert',{'code':'failed_or_stalled_job','job':row['id']},'failed_'+row['id'])
     return {'late_batches':len(late),'failed_jobs':len(failures)}

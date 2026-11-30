@@ -19,7 +19,7 @@ jobs:
       - run: docker compose up -d postgres
       - run: docker compose --profile test run --rm tests
       - run: docker compose --profile test run --rm dag-check
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: tests-cpu-database

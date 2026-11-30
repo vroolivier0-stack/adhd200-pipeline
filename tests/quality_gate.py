@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 FORBIDDEN_FILES = re.compile(r"(^|/)(\.env(\..*)?|.*\.(nii|nii\.gz|npz|npy|pt|pth|key|pem|db|sqlite)|kaggle\.json|manifest\.json)$")
 SECRETS = [re.compile(p) for p in (r"ghp_[A-Za-z0-9]{36}", r"github_pat_[A-Za-z0-9_]{20,}", r"AKIA[0-9A-Z]{16}",
                                    r"-----BEGIN [A-Z ]*PRIVATE KEY-----", r"\"key\"\s*:\s*\"[0-9a-f]{32}\"")]
-REQUIRED = (".github/CODEOWNERS", ".github/pull_request_template.md", "docs/equipe.md")
+REQUIRED = (".github/CODEOWNERS", ".github/pull_request_template.md", "docs/equipe.md",
+            ".github/dependabot.yml", "docs/veille.md")
 
 
 def tracked_files():

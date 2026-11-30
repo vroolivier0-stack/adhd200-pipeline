@@ -71,8 +71,8 @@ Deux services extérieurs complètent l'ensemble : **Kaggle** pour l'entraîneme
 | `adhd/registry_deployment.py` | Lien entre le registre de modèles et le modèle servi |
 | `configs/` | Réglages : recette, rôles des hôpitaux, entraînement, seuils et tarifs |
 | `compose.yaml`, `Dockerfile` | L'installation complète |
-| `tests/` | 43 tests automatiques, porte qualité, relecture automatique des pull requests |
-| `.github/` | Tests puis déploiement continu ; relecture automatique ; CODEOWNERS ; règles de `main` |
+| `tests/` | 45 tests automatiques, porte qualité, relecture automatique des pull requests |
+| `.github/` | Tests puis déploiement continu ; relecture automatique ; CODEOWNERS ; règles de `main` ; veille Dependabot |
 | `docs/` | Documentation détaillée |
 
 ## Installer et lancer
@@ -125,7 +125,7 @@ docker compose exec worker touch /data/raw/essai.txt
 - Quarantaine avec motif, sans blocage des autres images.
 - Deux relances automatiques par tâche, à 30 secondes d'intervalle.
 - Aucun doublon : un fichier déjà reçu est reconnu par son empreinte.
-- 43 tests automatiques et une porte qualité (secrets, données patient, dépendances), à chaque envoi du code ; déploiement seulement s'ils passent.
+- 45 tests automatiques et une porte qualité (secrets, données patient, dépendances), à chaque envoi du code ; déploiement seulement s'ils passent.
 
 ## Modèles
 
@@ -240,6 +240,7 @@ Référence : The ADHD-200 Consortium, « The ADHD-200 Consortium: a model to ad
 | [docs/architecture.md](docs/architecture.md) | L'architecture en une page : où tourne quoi, ce qui se déclenche seul |
 | [docs/model_card.md](docs/model_card.md) | Fiche d'identité du modèle : données, résultats, limites (une fiche est aussi produite seule pour chaque champion) |
 | [docs/equipe.md](docs/equipe.md) | Organisation d'équipe, parcours d'une modification, qualité |
+| [docs/veille.md](docs/veille.md) | Veille technologique : automatique chaque semaine, et ce qu'elle a changé |
 | [docs/operations.md](docs/operations.md) | Installation détaillée, Kaggle, modèles, sauvegardes |
 | [docs/decisions.md](docs/decisions.md) | Décisions prises et leurs raisons |
 | [docs/bloc3_cloture.md](docs/bloc3_cloture.md) | Correspondance avec les 21 points de la grille du bloc 3 |

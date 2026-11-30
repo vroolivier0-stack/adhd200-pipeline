@@ -328,6 +328,16 @@ class AutomationTests(unittest.TestCase):
         architecture = (ROOT / "docs/architecture.md").read_text()
         self.assertIn("Ce qui se déclenche tout seul", architecture)
 
+    def test_technology_watch_is_continuous_and_tested(self):
+        watch = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text())
+        ecosystems = {u["package-ecosystem"]: u["schedule"]["interval"] for u in watch["updates"]}
+        self.assertEqual(ecosystems, {"pip": "weekly", "docker": "weekly", "github-actions": "weekly"})
+        text = (ROOT / "docs/veille.md").read_text()
+        self.assertIn("Ce que la veille a changé", text)
+        self.assertIn("Règle d'adoption", text)
+        review = yaml.safe_load((ROOT / ".github/workflows/review.yml").read_text())
+        self.assertIn("dependabot", review["jobs"]["review"]["if"])   # le robot ne bloque pas la veille
+
 
 if __name__ == "__main__":
     unittest.main()

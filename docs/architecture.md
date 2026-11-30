@@ -27,6 +27,7 @@ Les IRM restent sur la machine. Seul un paquet pseudonymisé, contrôlé par le 
 | Toutes les 5 min | `automate` : premier entraînement, fin d'entraînement, déploiement des étiquettes, canary → A/B → décision, tests et biais, fiche du modèle, mesures | `adhd/automation.py` |
 | Toutes les 5 min | `monitor` : dérive, performance ; dès 20 nouveaux patients diagnostiqués, réentraînement | `adhd/flow.py` |
 | Une fois par jour | Rapport Evidently ; rapport de coûts | `adhd/drift_report.py`, `adhd/costs.py` |
+| Chaque semaine | Veille : pull requests de mise à jour des outils (Dependabot), testées comme le reste | `.github/dependabot.yml` |
 | Fin d'entraînement Kaggle | Choix de la version par une règle, étiquette MLflow | `adhd/registry_deployment.py` |
 
 ## Choix d'architecture

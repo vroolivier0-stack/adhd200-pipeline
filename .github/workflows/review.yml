@@ -6,6 +6,8 @@ on:
 permissions: {contents: read, pull-requests: write}
 jobs:
   review:
+    # Les pull requests de Dependabot (veille) n'ont pas le droit d'écrire un commentaire : on les laisse aux tests.
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5

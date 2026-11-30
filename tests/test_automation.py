@@ -297,6 +297,21 @@ class AutomationTests(unittest.TestCase):
         self.assertTrue(any("non figée" in p for p in problems))
         self.assertTrue(any("CODEOWNERS" in p for p in problems))
 
+    def test_pull_request_robot_review_names_roles_and_risks(self):
+        import sys
+        sys.path.insert(0, str(ROOT / "tests"))
+        import pr_review
+        text = pr_review.review(["adhd/identity.py", "configs/service.yaml", "adhd/train.py"])
+        self.assertIn("Conformité (RGPD, sécurité)", text)
+        self.assertIn("Science des données / ML", text)
+        self.assertIn("Seuils de service modifiés", text)
+        self.assertIn("Pseudonymisation touchée", text)
+        self.assertIn("sans test modifié", text)
+        self.assertIn("robot", text)
+        self.assertIn("aucun point particulier", pr_review.review(["docs/equipe.md"]))
+        workflow = yaml.safe_load((ROOT / ".github/workflows/review.yml").read_text())
+        self.assertIn("pull_request", workflow.get("on", workflow.get(True)))
+
 
 if __name__ == "__main__":
     unittest.main()

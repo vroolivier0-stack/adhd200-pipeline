@@ -204,7 +204,8 @@ def publish(output,package):
     release=Path(output)/'release';release.mkdir(exist_ok=True,mode=0o700);shutil.copyfile(Path(output)/'best.pt',release/'best.pt')
     manifest={'schema_version':1,'architecture':checkpoint['model_name'],'parameters':checkpoint['model_parameters'],'weights_sha256':fingerprint(release/'best.pt'),'recipe':info['preprocessing'],'reference':reference,'threshold':checkpoint['threshold'],'validation':validation,'mlflow_version':version,'mlflow_run':run_id,'synthetic':False,'test_used':False,'profile':checkpoint['profile']}
     save_json(release/'release.json',manifest)
-    (release/'model_card.md').write_text('# Modèle de recherche ADHD200\n\n'+json.dumps(manifest,indent=2)+'\n\nTests non utilisés. Scores non calibrés. Biais d’âge/centre et résolution physique variable. Pas d’usage clinique. Le prétraitement n’ajoute pas d’effacement du visage ; le contrôle des sources reste limité.\n')
+    from .model_card import render
+    (release/'model_card.md').write_text(render(manifest))   # fiche lisible, jointe au paquet de la version
     history=read(Path(output)/'history.json');seconds=sum(r['duration_seconds'] for r in history)
     save_json(Path(output)/'resources.json',{'seconds':seconds,'gpu_energy_estimated_kwh':seconds*100/3600000,'assumed_gpu_watts':100,'energy_measured':False})
     return str(release)

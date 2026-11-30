@@ -211,6 +211,11 @@ with models:
             'Motif': row['body'].get('reason') or '—',
         } for row in report['deployments']]), hide_index=True)
     st.caption('Champion et challenger sont de véritables versions entraînées. Aucun modèle n’est créé au démarrage.')
+    with st.expander('Fiche du modèle en service (produite automatiquement)'):
+        try:
+            st.markdown(http('/model-card')['markdown'])
+        except Exception:
+            st.info('Fiche en cours de production : elle se crée seule dès qu’un champion est servi.')
     st.subheader('Architecture de déploiement : mesures automatiques')
     st.caption('Choix : traitement par lots (Airflow, toutes les 5 minutes, paquets de 4) sur la machine de l’hôpital ; '
                'réponse à la demande disponible (/predict, /explain). Edge écarté : surveillance, canary et réentraînement '

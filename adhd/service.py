@@ -140,6 +140,13 @@ def explanation(model,array):
             # Pour l'affichage : la coupe du cerveau et la sensibilité au même format (64 x 64), à superposer.
             'anatomy':[np.take(array,64,axis=i)[::2,::2].tolist() for i in range(3)],'heat':[np.take(importance,64,axis=i)[::2,::2].tolist() for i in range(3)],
             'limit':'Sensibilité locale, pas de preuve causale ou médicale.'}
+@app.get('/model-card',dependencies=[Depends(reader)])
+def model_card():
+    """Fiche du modèle en service, produite automatiquement (Markdown)."""
+    champion=state().get('champion')
+    path=root()/'reports/compact/model_cards'/((champion or '')[:16]+'.md')
+    if not champion or not path.is_file():raise HTTPException(404,'Fiche pas encore produite')
+    return {'version':champion,'markdown':path.read_text(encoding='utf-8')}
 @app.get('/explanations',dependencies=[Depends(reader)])
 def explanations():
     """Explications produites automatiquement pour le champion actuel, et constats de risques."""

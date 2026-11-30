@@ -363,6 +363,29 @@ def evaluate_champion(identifier):
     return {"status": "done", "bias_findings": len(findings)}
 
 
+def champion_card(identifier):
+    """Fiche complète du champion (validation, tests, biais, mesures en service), tenue à jour seule."""
+    from .model_card import render
+    from . import benchmark
+    folder = root() / "reports/compact"
+    def optional(path):
+        try:
+            return read(path)
+        except (OSError, ValueError):
+            return None
+    bench = benchmark.latest()
+    text = render(read(root() / "models/compact" / identifier / "release.json"),
+                  optional(folder / ("holdout_" + identifier[:16] + ".json")),
+                  optional(folder / ("risks_" + identifier[:16] + ".json")),
+                  bench if bench and bench.get("version") == identifier else None)
+    path = folder / "model_cards" / (identifier[:16] + ".md")
+    if path.exists() and path.read_text(encoding="utf-8") == text:
+        return {"status": "unchanged"}
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path.write_text(text, encoding="utf-8")
+    return {"status": "written", "card": path.name}
+
+
 def explain_champion(identifier, count=3):
     """Explicabilité intégrée : cartes de sensibilité produites seules pour chaque nouveau champion."""
     from .service import load, explanation
@@ -422,7 +445,8 @@ def tick():
         # Explicabilité et risques : pour chaque champion servi, une seule fois (tests, biais, cartes de sensibilité).
         champion = state().get("champion")
         if champion:
-            for name, step in (("evaluation", evaluate_champion), ("explanations", explain_champion)):
+            for name, step in (("evaluation", evaluate_champion), ("explanations", explain_champion),
+                               ("model_card", champion_card)):
                 try:
                     report[name] = step(champion)
                 except Exception as error:

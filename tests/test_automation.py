@@ -312,6 +312,22 @@ class AutomationTests(unittest.TestCase):
         workflow = yaml.safe_load((ROOT / ".github/workflows/review.yml").read_text())
         self.assertIn("pull_request", workflow.get("on", workflow.get(True)))
 
+    def test_model_card_is_readable_and_complete(self):
+        from adhd.model_card import render
+        manifest = {"architecture": "resnet3d", "mlflow_version": 5, "mlflow_run": "abcdef123456", "threshold": .5,
+                    "validation": {"roc_auc": .704, "sensitivity": .667, "specificity": .535, "balanced_accuracy": .601}}
+        holdout = {"groups": {"test_externe": {"global": {"sample_count": 73, "roc_auc": .615, "sensitivity": .694, "specificity": .595}}}}
+        risks = {"bias_findings": [{"group": "controls_external", "site": "WashU", "measure": "specificity",
+                                    "value": .433, "minimum": .5, "patients": 60}]}
+        text = render(manifest, holdout, risks)
+        for expected in ("version 5", "0,704", "Usage interdit", "Tests réservés", "WashU", "hors distribution",
+                         "canary", "Par une règle"):
+            self.assertIn(expected, text)
+        self.assertNotIn("{", text)                                    # lisible : plus de JSON brut
+        self.assertIn("Usage interdit", render(manifest))              # fiche de base, sans tests
+        architecture = (ROOT / "docs/architecture.md").read_text()
+        self.assertIn("Ce qui se déclenche tout seul", architecture)
+
 
 if __name__ == "__main__":
     unittest.main()

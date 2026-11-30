@@ -42,7 +42,7 @@ gh api -X PUT repos/vroolivier0-stack/adhd200-pipeline/branches/main/protection 
 
 `tests/quality_gate.py` refuse : du Python qui ne compile pas ; un fichier de données patient ou de secret
 suivi par Git (IRM, `.npz`, manifeste, clé, `.env`) ; un motif de jeton ou de clé dans le code ;
-une dépendance non figée ; l'absence de ces règles d'équipe. Puis les 45 tests automatiques
+une dépendance non figée ; l'absence de ces règles d'équipe. Puis les 46 tests automatiques
 (dont 10 en base dans Docker) et le contrôle des DAG.
 
 ## Qui suit quoi en production

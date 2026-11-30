@@ -87,6 +87,11 @@ def deploy_from_registry():
                "previous": old.get("champion") if old.get("champion") != installed["champion"]
                            else old.get("previous"),
                "catalog_challenger": installed.get("challenger"),
+               # Canary automatique seulement pour une version choisie par la règle (étiquette « selection »).
+               "catalog_challenger_selected": bool(versions.get("challenger") and
+                                                   (versions["challenger"].tags or {}).get("selection")),
+               # Versions déjà décidées (refusées ou ancien champion) : jamais remises en canary.
+               "decided": old.get("decided", []),
                "registry_versions": {alias: str(value.version) for alias, value in versions.items()},
                "registry_runs": {alias: value.run_id for alias, value in versions.items()},
                "registry_uri": URI, "registry_checked_at": datetime.now(timezone.utc).isoformat()}

@@ -2,8 +2,12 @@ schema_version: 1
 # Seuils de démonstration choisis pour ce projet, pas imposés par le jury.
 minimum_auc: 0.55
 minimum_balanced_accuracy: 0.50
+# Stratégies de déploiement : canary (10 %, sécurité) puis A/B testing (50 / 50, qualité).
 canary_fraction: 0.10
-minimum_canary_requests: 10
+minimum_canary_images: 3           # seuil de démonstration (peu d'arrivées) ; à relever en production
+ab_fraction: 0.50
+ab_minimum_labeled_each_class: 3   # patients diagnostiqués par groupe et par classe avant de comparer
+ab_maximum_hours: 24               # sans assez de diagnostics : repli sur l'AUC de validation
 maximum_error_fraction: 0.05
 maximum_p95_seconds: 10
 minimum_monitoring_subjects: 20

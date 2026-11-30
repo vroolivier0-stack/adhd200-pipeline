@@ -84,6 +84,10 @@ def enqueue(kind, payload, identifier):
 def request_training(reason, snapshot=None, subjects=0):
     """Demander un entraînement Kaggle si les règles l'autorisent (sans attendre)."""
     from .registry_deployment import client
+    from .service import state
+    if state().get("challenger"):
+        # Un canary ou un A/B testing est en cours : on le laisse décider avant d'entraîner un autre modèle.
+        return {"requested": False, "reason": "deployment_in_progress"}
     identifier = (fingerprint(snapshot) if snapshot
                   else "initial_" + fingerprint(base_package() / "dataset.csv"))
     decision = rules.training_decision(training_history(), identifier, time.time(), settings())
@@ -242,6 +246,50 @@ def submit_training(payload):
     return {"submitted": True, "identifier": identifier}
 
 
+# ---------- stratégies de déploiement : canary puis A/B testing ----------
+
+def strategy_status(s):
+    """Mesures et décision pour le challenger en cours (utilisé par automate ET par l'API)."""
+    policy = settings()
+    with db() as conn:
+        calls = [r["body"] for r in conn.execute(
+            "SELECT body FROM events WHERE kind='serving' AND body->>'version'=%s "
+            "AND extract(epoch from created_at)>=%s", (s["challenger"], s["started_at"])).fetchall()]
+        rows = conn.execute(
+            "SELECT p.version,l.target,p.score FROM predictions p JOIN labels l ON l.item_id=p.item_id "
+            "JOIN items i ON i.id=p.item_id WHERE i.cohort!='synthetic' AND p.version=ANY(%s) "
+            "AND extract(epoch from p.created_at)>=%s",
+            ([s["champion"], s["challenger"]], s.get("ab_started_at") or time.time())).fetchall()
+    arms = {arm: [(r["target"], r["score"]) for r in rows if r["version"] == s[arm]] for arm in ("champion", "challenger")}
+    phase = s.get("phase", "canary")
+    safety = rules.canary_safety(calls, policy)
+    quality = rules.ab_quality(arms, policy) if phase == "ab" else None
+    validation = {arm: read(root() / "models/compact" / s[arm] / "release.json")["validation"]["roc_auc"]
+                  for arm in ("champion", "challenger")}
+    elapsed = (time.time() - (s.get("ab_started_at") or time.time())) / 3600
+    decision = rules.strategy_action(phase, safety, quality, elapsed, validation, policy)
+    return {"phase": phase, "fraction": s.get("fraction"), "safety": safety, "quality": quality,
+            "validation_auc": validation, "decision": decision}
+
+
+def drive_strategy():
+    """Démarrer le canary d'un nouveau challenger, puis appliquer chaque décision, sans humain."""
+    from .service import state
+    s = state()
+    if s.get("challenger"):
+        status = strategy_status(s)
+        action = status["decision"]["action"]
+        if action != "wait":
+            http("/deployment", {"action": {"start_ab": "ab"}.get(action, action),
+                                 "reason": status["decision"]["reason"]}, admin=True)
+        return status
+    if rules.canary_should_start(s):
+        http("/deployment", {"action": "candidate", "version": s["catalog_challenger"],
+                             "reason": "nouveau challenger choisi par la règle : début du canary"}, admin=True)
+        return {"decision": {"action": "start_canary", "reason": "nouveau challenger"}}
+    return {"decision": {"action": "none"}}
+
+
 # ---------- tâche planifiée ----------
 
 def find_holdout_inputs():
@@ -329,5 +377,11 @@ def tick():
                 report["benchmark"] = benchmark.run(champion)
             except Exception as error:
                 report["benchmark"] = {"status": "failed", "error_type": type(error).__name__}
+        # Stratégies de déploiement : canary (sécurité) puis A/B testing (qualité), décisions automatiques.
+        try:
+            report["strategy"] = drive_strategy()
+        except Exception as error:
+            report["strategy"] = {"status": "failed", "error_type": type(error).__name__}
+            event("alert", {"code": "deployment_strategy_failed"})
     event("automation", report)
     return report

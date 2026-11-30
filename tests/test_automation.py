@@ -12,7 +12,9 @@ from adhd import rules
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICY = {"minimum_auc": .55, "minimum_balanced_accuracy": .50, "training_timeout_hours": 12,
-          "maximum_trainings_per_week": 2, "minimum_new_training_subjects": 20}
+          "maximum_trainings_per_week": 2, "minimum_new_training_subjects": 20,
+          "minimum_canary_images": 3, "maximum_error_fraction": .05, "maximum_p95_seconds": 10,
+          "ab_minimum_labeled_each_class": 3, "ab_maximum_hours": 24}
 CONFUSION = {"true_negatives": 38, "false_positives": 33, "false_negatives": 16, "true_positives": 32}
 
 
@@ -167,6 +169,59 @@ class AutomationTests(unittest.TestCase):
         self.assertFalse(rules.benchmark_needed({"version": "a" * 64}, "a" * 64))
         self.assertTrue(rules.benchmark_needed({"version": "a" * 64}, "b" * 64))
         self.assertFalse(rules.benchmark_needed(None, None))
+
+    def test_canary_checks_safety_then_ab_testing_decides_quality(self):
+        self.assertEqual(rules.roc_auc([0, 0, 1, 1], [.1, .2, .8, .9]), 1.0)
+        self.assertEqual(rules.roc_auc([0, 1], [.5, .5]), .5)
+        ok = {"success": True, "seconds": 1.0, "images": 1}
+        self.assertEqual(rules.canary_safety([ok, ok], POLICY)["status"], "wait")             # 2 images < 3
+        self.assertEqual(rules.canary_safety([ok, ok, ok], POLICY)["status"], "pass")
+        self.assertEqual(rules.canary_safety([ok, ok, dict(ok, success=False)], POLICY)["status"], "refuse")
+        self.assertEqual(rules.canary_safety([ok, ok, dict(ok, seconds=30)], POLICY)["status"], "refuse")
+        good = [(0, .2), (0, .3), (0, .1), (1, .8), (1, .7), (1, .9)]
+        weak = [(0, .6), (0, .3), (0, .7), (1, .4), (1, .5), (1, .9)]
+        self.assertEqual(rules.ab_quality({"champion": good[:4], "challenger": good}, POLICY)["status"], "wait")
+        self.assertEqual(rules.ab_quality({"champion": weak, "challenger": good}, POLICY)["winner"], "challenger")
+        self.assertEqual(rules.ab_quality({"champion": good, "challenger": weak}, POLICY)["winner"], "champion")
+
+    def test_strategy_moves_from_canary_to_ab_then_decides_alone(self):
+        passed, waiting, refused = {"status": "pass"}, {"status": "wait"}, {"status": "refuse"}
+        validation = {"champion": .70, "challenger": .72}
+        act = lambda *a: rules.strategy_action(*a)["action"]
+        self.assertEqual(act("canary", waiting, None, 0, validation, POLICY), "wait")
+        self.assertEqual(act("canary", passed, None, 0, validation, POLICY), "start_ab")
+        self.assertEqual(act("canary", refused, None, 0, validation, POLICY), "rollback")
+        self.assertEqual(act("ab", passed, {"status": "measured", "winner": "challenger"}, 1, validation, POLICY), "promote")
+        self.assertEqual(act("ab", passed, {"status": "measured", "winner": "champion"}, 1, validation, POLICY), "rollback")
+        self.assertEqual(act("ab", passed, {"status": "wait"}, 1, validation, POLICY), "wait")
+        self.assertEqual(act("ab", passed, {"status": "wait"}, 25, validation, POLICY), "promote")       # repli
+        self.assertEqual(act("ab", passed, {"status": "wait"}, 25, {"champion": .7, "challenger": .6}, POLICY), "rollback")
+        self.assertEqual(act("ab", refused, {"status": "measured", "winner": "challenger"}, 1, validation, POLICY), "rollback")
+
+    def test_canary_starts_once_only_for_rule_selected_challenger(self):
+        state = {"champion": "a", "catalog_challenger": "b", "catalog_challenger_selected": True, "decided": []}
+        self.assertTrue(rules.canary_should_start(state))
+        self.assertFalse(rules.canary_should_start(dict(state, decided=["b"])))                  # déjà essayé
+        self.assertFalse(rules.canary_should_start(dict(state, catalog_challenger_selected=False)))  # ancienne v4
+        self.assertFalse(rules.canary_should_start(dict(state, challenger="b")))                # déjà en cours
+        self.assertFalse(rules.canary_should_start(dict(state, catalog_challenger=None)))
+
+    def test_registry_deploy_keeps_decisions_and_marks_rule_selected_challenger(self):
+        from adhd.registry_deployment import deploy_from_registry
+        wanted = {"champion": SimpleNamespace(version="3", run_id="run3", tags={}),
+                  "challenger": SimpleNamespace(version="5", run_id="run5", tags={"selection": "regle"})}
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            with patch("adhd.registry_deployment.root", return_value=base), patch("adhd.registry_deployment.client"), \
+                 patch("adhd.registry_deployment.desired_versions", return_value=wanted), \
+                 patch("adhd.registry_deployment.fetch_release", side_effect=lambda c, v: "local" + v.version), \
+                 patch("adhd.registry_deployment.event"), patch("adhd.service.state", return_value={"decided": ["local4"]}), \
+                 patch("adhd.service.load", return_value=(None, {"validation": metrics(.70)})), \
+                 patch("adhd.utils.settings", return_value=POLICY):
+                applied = deploy_from_registry()
+        self.assertEqual(applied["decided"], ["local4"])
+        self.assertTrue(applied["catalog_challenger_selected"])
+        self.assertTrue(rules.canary_should_start(applied))
 
 
 if __name__ == "__main__":

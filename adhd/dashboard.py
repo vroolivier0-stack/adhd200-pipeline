@@ -167,9 +167,29 @@ with models:
         st.info('Aucun modèle déployé.')
     fraction = float(deployment.get('fraction') or 0)
     if deployment.get('challenger'):
-        st.write(f"Mise en service progressive : **{fraction:.0%}** des demandes sont confiées au challenger.")
+        phase = {'canary': 'canary (sécurité)', 'ab': 'A/B testing (qualité)'}.get(deployment.get('phase'), 'canary')
+        st.write(f"Stratégie en cours : **{phase}** — **{fraction:.0%}** des IRM sont confiées au challenger.")
     else:
-        st.write('Mise en service progressive : aucun challenger ne reçoit de demandes actuellement (0 %).')
+        st.write('Stratégie : aucun challenger en essai actuellement (0 %).')
+    st.caption('Automatique : un nouveau challenger choisi par la règle reçoit 10 % des IRM (canary : erreurs, lenteur). '
+               'Sans problème, le partage passe à 50 / 50 (A/B testing : AUC sur les patients diagnostiqués de chaque groupe). '
+               'Le meilleur est gardé ; sinon retour arrière. Chaque version n’est essayée qu’une fois.')
+    strategy = ((report.get('automation') or {}).get('body') or {}).get('strategy') or {}
+    if strategy.get('safety') or strategy.get('quality'):
+        safety, quality = strategy.get('safety') or {}, strategy.get('quality') or {}
+        rows = [{'Mesure': 'Images confiées au challenger', 'Valeur': safety.get('images', '—')},
+                {'Mesure': 'Part d’erreurs', 'Valeur': f"{safety['error_fraction']:.0%}" if 'error_fraction' in safety else '—'},
+                {'Mesure': 'Temps de réponse p95 (s)', 'Valeur': round(safety['p95_seconds'], 2) if 'p95_seconds' in safety else '—'}]
+        if quality:
+            counts = quality.get('counts', {})
+            rows += [{'Mesure': 'Patients diagnostiqués (témoins / ADHD) — champion', 'Valeur': f"{counts.get('champion', {}).get('0', 0)} / {counts.get('champion', {}).get('1', 0)}"},
+                     {'Mesure': 'Patients diagnostiqués (témoins / ADHD) — challenger', 'Valeur': f"{counts.get('challenger', {}).get('0', 0)} / {counts.get('challenger', {}).get('1', 0)}"}]
+            if quality.get('status') == 'measured':
+                rows += [{'Mesure': 'AUC du champion (A/B)', 'Valeur': round(quality['champion_auc'], 3)},
+                         {'Mesure': 'AUC du challenger (A/B)', 'Valeur': round(quality['challenger_auc'], 3)}]
+        st.dataframe(pd.DataFrame(rows), hide_index=True)
+        if strategy.get('decision'):
+            st.caption('Dernière décision automatique : ' + strategy['decision'].get('reason', strategy['decision'].get('action', '')))
     if deployment.get('registry_checked_at'):
         st.caption(f"Étiquettes lues dans le registre MLflow (DagsHub) le {when(deployment['registry_checked_at'])}.")
     if report.get('deployments'):
@@ -180,6 +200,7 @@ with models:
             'Challenger actif': model_name(row['body'].get('challenger'), versions) if row['body'].get('challenger') else 'aucun',
             'Part du challenger': f"{float(row['body'].get('fraction') or 0):.0%}",
             'Origine': 'étiquettes du registre' if row['body'].get('source') == 'registry_aliases' else 'action locale',
+            'Motif': row['body'].get('reason') or '—',
         } for row in report['deployments']]), hide_index=True)
     st.caption('Champion et challenger sont de véritables versions entraînées. Aucun modèle n’est créé au démarrage.')
     st.subheader('Architecture de déploiement : mesures automatiques')

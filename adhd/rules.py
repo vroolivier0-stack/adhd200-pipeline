@@ -164,3 +164,74 @@ def latency_summary(durations, images_per_call):
 def benchmark_needed(latest, champion):
     """Mesurer le modèle servi une fois, puis à chaque nouveau champion."""
     return bool(champion) and (not latest or latest.get("version") != champion)
+
+
+# ---------- Stratégies de déploiement : canary (sécurité) puis A/B testing (qualité) ----------
+
+def roc_auc(targets, scores):
+    """ROC-AUC (probabilité qu'un patient ADHD ait un score plus haut qu'un témoin)."""
+    import numpy as np
+    t = np.asarray(targets)
+    s = np.asarray(scores, dtype=float)
+    pos, neg = s[t == 1], s[t == 0]
+    if not len(pos) or not len(neg):
+        return None
+    greater = (pos[:, None] > neg[None, :]).sum()
+    ties = (pos[:, None] == neg[None, :]).sum()
+    return float((greater + 0.5 * ties) / (len(pos) * len(neg)))
+
+
+def canary_safety(calls, policy):
+    """Canary : le nouveau modèle casse-t-il quelque chose ? (erreurs, lenteur)"""
+    import numpy as np
+    images = sum(int(c.get("images", 1)) for c in calls)
+    result = {"images": images, "calls": len(calls)}
+    if not calls or images < policy["minimum_canary_images"]:
+        return {**result, "status": "wait"}
+    errors = sum(not c["success"] for c in calls) / len(calls)
+    p95 = float(np.percentile([c["seconds"] for c in calls], 95))
+    refused = errors > policy["maximum_error_fraction"] or p95 > policy["maximum_p95_seconds"]
+    return {**result, "error_fraction": errors, "p95_seconds": p95, "status": "refuse" if refused else "pass"}
+
+
+def ab_quality(arms, policy):
+    """A/B testing : lequel des deux est meilleur, sur des patients diagnostiqués partagés à égalité ?
+
+    arms : {'champion': [(cible, score), ...], 'challenger': [...]}, chaque patient ne voit qu'une version.
+    """
+    counts = {arm: {str(c): sum(1 for t, _ in rows if t == c) for c in (0, 1)} for arm, rows in arms.items()}
+    if any(counts[arm][c] < policy["ab_minimum_labeled_each_class"]
+           for arm in ("champion", "challenger") for c in ("0", "1")):
+        return {"status": "wait", "counts": counts}
+    auc = {arm: roc_auc([t for t, _ in rows], [s for _, s in rows]) for arm, rows in arms.items()}
+    return {"status": "measured", "counts": counts, "champion_auc": auc["champion"],
+            "challenger_auc": auc["challenger"],
+            "winner": "challenger" if auc["challenger"] >= auc["champion"] else "champion"}
+
+
+def strategy_action(phase, safety, quality, elapsed_hours, validation, policy):
+    """Décision automatique, étape par étape : canary → A/B → promotion ou retour arrière."""
+    if safety["status"] == "refuse":
+        return {"action": "rollback", "reason": "sécurité : erreurs ou lenteur du challenger"}
+    if phase == "canary":
+        if safety["status"] == "pass":
+            return {"action": "start_ab", "reason": "canary sans erreur ni lenteur : passage à l'A/B testing"}
+        return {"action": "wait", "reason": "canary : pas encore assez d'images confiées au challenger"}
+    if safety["status"] != "pass":
+        return {"action": "wait", "reason": "A/B : sécurité en cours de mesure"}
+    if quality and quality["status"] == "measured":
+        if quality["winner"] == "challenger":
+            return {"action": "promote", "reason": "A/B : le challenger fait au moins aussi bien que le champion"}
+        return {"action": "rollback", "reason": "A/B : le champion reste meilleur"}
+    if elapsed_hours >= policy["ab_maximum_hours"]:
+        if validation["challenger"] >= validation["champion"]:
+            return {"action": "promote", "reason": "repli après délai : AUC de validation du challenger au moins égale"}
+        return {"action": "rollback", "reason": "repli après délai : AUC de validation du challenger inférieure"}
+    return {"action": "wait", "reason": "A/B : pas encore assez de patients diagnostiqués dans chaque groupe"}
+
+
+def canary_should_start(state):
+    """Démarrer un canary : un challenger choisi par la règle, jamais encore décidé, rien en cours."""
+    candidate = state.get("catalog_challenger")
+    return bool(candidate and not state.get("challenger") and state.get("catalog_challenger_selected")
+                and candidate not in state.get("decided", []) and candidate != state.get("champion"))

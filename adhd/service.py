@@ -62,8 +62,9 @@ class Label(Strict):
     purpose:Literal['evaluation_only','new_training']
     source:str=Field(min_length=5,max_length=200)
 class Deploy(Strict):
-    action:Literal['candidate','promote','rollback','sync','registry-deploy']
+    action:Literal['candidate','ab','promote','rollback','sync','registry-deploy']
     version:str|None=None
+    reason:str|None=Field(default=None,max_length=200)
 @app.get('/health')
 def health():return {'service':'up','research_only':True}
 @app.get('/ready')
@@ -101,9 +102,9 @@ def predict(body:Predict):
                         for (item,_),score in zip(items,scores,strict=True):
                             conn.execute('INSERT INTO predictions(item_id,version,score,route) VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING',(item['id'],version,score,way))
                             results.append({'item_id':item['id'],'version':version,'score':score,'decision':int(score>=manifest['threshold']),'route':way,'research_only':True})
-                    event('serving',{'version':version,'route':way,'success':True,'seconds':time.monotonic()-start})
+                    event('serving',{'version':version,'route':way,'success':True,'seconds':time.monotonic()-start,'images':len(items)})
                 except Exception:
-                    event('serving',{'version':version,'route':way,'success':False,'seconds':time.monotonic()-start});raise
+                    event('serving',{'version':version,'route':way,'success':False,'seconds':time.monotonic()-start,'images':len(items)});raise
         return {'predictions':results}
     except HTTPException:raise
     except Exception:raise HTTPException(503,'Inférence indisponible')
@@ -175,26 +176,31 @@ def deploy(body:Deploy):
                 validate_candidate(metrics, policy)
                 if s.get('registry_versions') and body.version!=s.get('catalog_challenger'):raise ValueError('Candidat différent de l’alias challenger')
                 if not s['champion']:s['champion']=body.version
-                elif s['champion']!=body.version:s.update(challenger=body.version,fraction=policy['canary_fraction'],started_at=time.time())
+                elif s['champion']!=body.version:s.update(challenger=body.version,fraction=policy['canary_fraction'],started_at=time.time(),phase='canary',ab_started_at=None)
                 else:raise ValueError('Déjà champion')
-            elif body.action=='promote':
-                if not s['challenger']:raise ValueError('Candidat absent')
-                with db() as conn:rows=conn.execute("SELECT body FROM events WHERE kind='serving' AND body->>'version'=%s AND extract(epoch from created_at)>=%s",(s['challenger'],s['started_at'])).fetchall()
-                import numpy as np
-                if len(rows)<policy['minimum_canary_requests'] or sum(not r['body']['success'] for r in rows)/len(rows)>policy['maximum_error_fraction'] or np.percentile([r['body']['seconds'] for r in rows],95)>policy['maximum_p95_seconds']:raise ValueError('Canary insuffisant')
-                if load(s['challenger'])[1]['validation']['roc_auc']<load(s['champion'])[1]['validation']['roc_auc']:raise ValueError('Validation inférieure')
-                if s.get('registry_versions'):
-                    from .registry_deployment import promote_registry
-                    return promote_registry(s['challenger'])
-                s.update(previous=s['champion'],champion=s['challenger'],challenger=None,fraction=0)
+            elif body.action in ('ab','promote'):
+                # Même règle pour l'automatisation et pour une demande directe : on ne passe une étape que si elle l'autorise.
+                if not s.get('challenger'):raise ValueError('Candidat absent')
+                from .automation import strategy_status
+                expected={'ab':'start_ab','promote':'promote'}[body.action]
+                if strategy_status(s)['decision']['action']!=expected:raise ValueError('Critères non remplis')
+                if body.action=='ab':s.update(fraction=policy['ab_fraction'],phase='ab',ab_started_at=time.time())
+                else:
+                    old_champion=s['champion']
+                    if s.get('registry_versions'):
+                        from .registry_deployment import promote_registry
+                        promote_registry(s['challenger']);s=state()
+                    else:s.update(previous=s['champion'],champion=s['challenger'],challenger=None,fraction=0,phase=None)
+                    s['decided']=sorted(set(s.get('decided',[]))|{old_champion})
             elif body.action=='rollback':
-                if s['challenger']:s.update(challenger=None,fraction=0)
+                if s['challenger']:
+                    s['decided']=sorted(set(s.get('decided',[]))|{s['challenger']});s.update(challenger=None,fraction=0,phase=None,ab_started_at=None)
                 elif s.get('registry_versions'):raise ValueError('Restaurer l’alias puis déployer depuis le registre')
                 elif s['previous']:s['champion'],s['previous']=s['previous'],s['champion']
                 else:raise ValueError('Version précédente absente')
             else:raise ValueError('Action inconnue')
-            save_json(root()/'models/compact/deployment.json',s);event('deployment',s);return s
-    except (ValueError,RuntimeError,OSError,TypeError):raise HTTPException(409,'Action refusée : vérifier les critères et la version')
+            save_json(root()/'models/compact/deployment.json',s);event('deployment',{**s,'action':body.action,'reason':body.reason});return s
+    except (ValueError,RuntimeError,OSError,TypeError,KeyError):raise HTTPException(409,'Action refusée : vérifier les critères et la version')
 def describe_version(version):
     """Fiche lisible d'une version de modèle installée (architecture, score de validation, seuil)."""
     try:

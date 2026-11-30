@@ -341,6 +341,13 @@ class AutomationTests(unittest.TestCase):
         review = yaml.safe_load((ROOT / ".github/workflows/review.yml").read_text())
         self.assertIn("dependabot", review["jobs"]["review"]["if"])   # le robot ne bloque pas la veille
 
+    def test_preflight_reports_every_check_without_stopping(self):
+        from adhd import preflight
+        self.assertTrue(preflight.check("ok", lambda: "bien")["ok"])
+        failed = preflight.check("ko", lambda: 1 / 0)
+        self.assertFalse(failed["ok"])
+        self.assertIn("ZeroDivisionError", failed["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

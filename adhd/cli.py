@@ -371,6 +371,7 @@ def main():
     p=sub.add_parser('transfer-check');p.add_argument('package',type=Path);p.add_argument('review',type=Path)
     p=sub.add_parser('holdout');p.add_argument('report',type=Path);p.add_argument('processed_root',type=Path);p.add_argument('release',type=Path);p.add_argument('output',type=Path)
     p=sub.add_parser('benchmark');p.add_argument('ids',nargs='+');p.add_argument('--repeats',type=int,default=10)
+    sub.add_parser('preflight')
     args=parser.parse_args()
     if args.command=='db-init':
         from .utils import db
@@ -400,6 +401,9 @@ def main():
     elif args.command=='campaign':result=campaign(args.package,args.output)
     elif args.command=='holdout':result=holdout(args.report,args.processed_root,args.release,args.output)
     elif args.command=='benchmark':result=benchmark(args.ids,args.repeats)
+    elif args.command=='preflight':
+        from .preflight import run
+        result=run()
     else:result={'reviewed':gate(args.package,args.review)}
     print(json.dumps(result,allow_nan=False))
 if __name__=='__main__':main()

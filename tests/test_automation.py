@@ -156,6 +156,18 @@ class AutomationTests(unittest.TestCase):
             self.assertEqual(report.name, "tests.json")
             self.assertEqual(processed, base / "historical/processed/compact")
 
+    def test_deployment_modes_are_measured_per_image_and_once_per_champion(self):
+        summary = rules.latency_summary([0.8, 1.0, 1.2, 1.0, 1.0], 4)
+        self.assertEqual(summary["images_per_call"], 4)
+        self.assertAlmostEqual(summary["median_seconds_per_image"], 0.25)
+        self.assertGreaterEqual(summary["p95_seconds_per_image"], summary["median_seconds_per_image"])
+        with self.assertRaises(ValueError):
+            rules.latency_summary([], 1)
+        self.assertTrue(rules.benchmark_needed(None, "a" * 64))
+        self.assertFalse(rules.benchmark_needed({"version": "a" * 64}, "a" * 64))
+        self.assertTrue(rules.benchmark_needed({"version": "a" * 64}, "b" * 64))
+        self.assertFalse(rules.benchmark_needed(None, None))
+
 
 if __name__ == "__main__":
     unittest.main()

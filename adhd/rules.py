@@ -148,3 +148,19 @@ def training_progress(history, latest_registry_version, now, policy):
         elif now - h["at"] >= policy["training_timeout_hours"] * 3600:
             updates.append((h["identifier"], "timeout"))
     return updates
+
+
+def latency_summary(durations, images_per_call):
+    """Temps par image (médiane et 95e centile) à partir des durées d'appels mesurées."""
+    import numpy as np
+    if not durations or images_per_call < 1:
+        raise ValueError("Mesures absentes")
+    per_image = np.asarray(durations, dtype=float) / images_per_call
+    return {"calls": len(durations), "images_per_call": images_per_call,
+            "median_seconds_per_image": float(np.median(per_image)),
+            "p95_seconds_per_image": float(np.percentile(per_image, 95))}
+
+
+def benchmark_needed(latest, champion):
+    """Mesurer le modèle servi une fois, puis à chaque nouveau champion."""
+    return bool(champion) and (not latest or latest.get("version") != champion)

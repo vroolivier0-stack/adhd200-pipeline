@@ -321,5 +321,13 @@ def tick():
                 report.update(status="deployed", registry_versions=applied.get("registry_versions"))
                 if served.get("champion") != applied.get("champion"):
                     report["evaluation"] = evaluate_champion(applied["champion"])
+        # Architecture de déploiement : mesurer chaque champion servi (temps réel, lot, edge simulé, à froid).
+        from . import benchmark
+        champion = state().get("champion")
+        if rules.benchmark_needed(benchmark.latest(), champion):
+            try:
+                report["benchmark"] = benchmark.run(champion)
+            except Exception as error:
+                report["benchmark"] = {"status": "failed", "error_type": type(error).__name__}
     event("automation", report)
     return report

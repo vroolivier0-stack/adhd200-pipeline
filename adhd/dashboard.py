@@ -182,6 +182,30 @@ with models:
             'Origine': 'étiquettes du registre' if row['body'].get('source') == 'registry_aliases' else 'action locale',
         } for row in report['deployments']]), hide_index=True)
     st.caption('Champion et challenger sont de véritables versions entraînées. Aucun modèle n’est créé au démarrage.')
+    st.subheader('Architecture de déploiement : mesures automatiques')
+    st.caption('Choix : traitement par lots (Airflow, toutes les 5 minutes, paquets de 4) sur la machine de l’hôpital ; '
+               'réponse à la demande disponible (/predict, /explain). Edge écarté : surveillance, canary et réentraînement '
+               'doivent rester centralisés. Mesures refaites seules pour chaque nouveau champion.')
+    bench = report.get('benchmark')
+    if bench:
+        names = {'cold_start': 'à froid (modèle rechargé à chaque appel)', 'real_time': 'temps réel (1 image, modèle en mémoire)',
+                 'batch_of_4': 'lot (4 images par appel) — mode choisi', 'edge_simulated': 'edge simulé (1 seul cœur)'}
+        st.dataframe(pd.DataFrame([{
+            'Mode': names.get(key, key), 'Cœurs': value['threads'], 'Images par appel': value['images_per_call'],
+            'Temps médian par image (s)': round(value['median_seconds_per_image'], 3),
+            'Temps p95 par image (s)': round(value['p95_seconds_per_image'], 3),
+        } for key, value in bench['profiles'].items()]), hide_index=True)
+        parameters = f"{bench['parameters']:,}".replace(',', ' ')
+        st.caption(f"Modèle {bench['architecture']} : {parameters} paramètres, {bench['weights_mib']} Mio ; "
+                   f"mesuré le {when(bench['measured_at'])} sur {bench['machine']['cpu_count']} cœurs. {bench['limit']}")
+    else:
+        st.info('Mesure en attente : elle se lance seule dès qu’un champion est servi et qu’une IRM préparée existe.')
+    if report.get('serving_latency'):
+        st.write('Temps de réponse réels de l’API (production, par appel) :')
+        st.dataframe(pd.DataFrame([{
+            'Route': {'champion': 'champion', 'canary': 'challenger (essai progressif)'}.get(row['route'], row['route']),
+            'Appels': row['calls'], 'Médiane (s)': round(row['median'], 3), 'p95 (s)': round(row['p95'], 3),
+        } for row in report['serving_latency']]), hide_index=True)
     st.subheader('Cycle de vie automatique')
     st.caption('Toutes les 5 minutes : la tâche automate (Airflow) suit les entraînements et déploie les étiquettes MLflow ; '
                'monitor lance un réentraînement dès que assez de nouveaux patients diagnostiqués sont arrivés. Aucune décision humaine.')

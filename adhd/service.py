@@ -218,6 +218,8 @@ def summary():
         # Cycle de vie automatique : entraînements demandés, envoyés, terminés ; dernier passage de la tâche automate.
         trainings=conn.execute("SELECT body,created_at FROM events WHERE kind='training' ORDER BY created_at DESC LIMIT 20").fetchall()
         automation=conn.execute("SELECT body,created_at FROM events WHERE kind='automation' ORDER BY created_at DESC LIMIT 1").fetchone()
+        # Temps de réponse réels de l'API (production), par route : par appel, sur les 500 derniers appels réussis.
+        serving=conn.execute("SELECT body->>'route' AS route,count(*) AS calls,percentile_cont(0.5) WITHIN GROUP (ORDER BY (body->>'seconds')::float) AS median,percentile_cont(0.95) WITHIN GROUP (ORDER BY (body->>'seconds')::float) AS p95 FROM (SELECT body FROM events WHERE kind='serving' AND (body->>'success')::boolean ORDER BY created_at DESC LIMIT 500) s GROUP BY route").fetchall()
     # Coûts estimés à partir des durées mesurées (voir adhd/costs.py) ; absents si non configurés.
     try:
         from .costs import summary as cost_summary
@@ -232,7 +234,12 @@ def summary():
     return {'deployment':deployment,'items':counts,'predictions':predictions,'events':events,'costs':costs,
             'sites':sites,'batches':batches,'batch_count':batch_count,'quarantine':quarantine,'alerts':alerts,'monitoring':monitoring,'deployments':deployments,'versions':versions,'evidently':evidently,
             'monitoring_minimum_subjects':settings().get('minimum_monitoring_subjects'),
-            'trainings':trainings,'automation':automation,'minimum_new_training_subjects':settings().get('minimum_new_training_subjects')}
+            'trainings':trainings,'automation':automation,'minimum_new_training_subjects':settings().get('minimum_new_training_subjects'),
+            'benchmark':benchmark_latest(),'serving_latency':serving}
+
+def benchmark_latest():
+    from .benchmark import latest
+    return latest()
 
 @app.post('/watchdog',dependencies=[Depends(admin)])
 def watchdog():

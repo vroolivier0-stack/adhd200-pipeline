@@ -37,3 +37,7 @@ costs:
   cloud_gpu_eur_per_hour: 0.60     # carte graphique d'entrée de gamme
   storage_eur_per_gb_month: 0.02
   gpu_hours_training: 1.5            # session Kaggle du 6 octobre 2026, dont 0,94 h d'entraînement mesuré (88 époques)
+  # --- Pilotage automatique (FinOps) : vérifié AVANT chaque entraînement envoyé à Kaggle.
+  gpu_hours_per_training: 1.5        # estimation par entraînement : la session mesurée ci-dessus
+  kaggle_gpu_quota_hours_per_week: 30  # HYPOTHÈSE : quota GPU gratuit de Kaggle, à vérifier sur son compte
+  monthly_budget_eur: 5.0            # budget mensuel en équivalent cloud pour les entraînements

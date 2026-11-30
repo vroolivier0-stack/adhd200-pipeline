@@ -90,9 +90,16 @@ def request_training(reason, snapshot=None, subjects=0):
         return {"requested": False, "reason": "deployment_in_progress"}
     identifier = (fingerprint(snapshot) if snapshot
                   else "initial_" + fingerprint(base_package() / "dataset.csv"))
-    decision = rules.training_decision(training_history(), identifier, time.time(), settings())
+    history = training_history()
+    decision = rules.training_decision(history, identifier, time.time(), settings())
     if decision != "submit":
         return {"requested": False, "reason": decision}
+    # FinOps : ne jamais dépasser le quota GPU de la semaine ni le budget du mois.
+    rates = settings()["costs"]
+    budget = rules.budget_decision(rules.training_spend(history, time.time(), rates), rates)
+    if budget != "ok":
+        event("alert", {"code": "budget_limit", "limit": budget}, "budget_" + budget + "_" + identifier)
+        return {"requested": False, "reason": budget}
     try:
         latest = latest_registry_version(client())
     except Exception as error:
@@ -290,6 +297,15 @@ def drive_strategy():
     return {"decision": {"action": "none"}}
 
 
+def daily_costs_report():
+    from .costs import report as costs_report
+    path = root() / "reports/compact" / ("costs_" + datetime.now(timezone.utc).strftime("%Y%m%d") + ".json")
+    if path.exists():
+        return {"status": "already_done", "report": path.name}
+    save_json(path, costs_report())
+    return {"status": "done", "report": path.name}
+
+
 # ---------- tâche planifiée ----------
 
 def find_holdout_inputs():
@@ -377,6 +393,11 @@ def tick():
                 report["benchmark"] = benchmark.run(champion)
             except Exception as error:
                 report["benchmark"] = {"status": "failed", "error_type": type(error).__name__}
+        # FinOps : un rapport de coûts complet (stockage compris) par jour, sans commande manuelle.
+        try:
+            report["costs_report"] = daily_costs_report()
+        except Exception as error:
+            report["costs_report"] = {"status": "failed", "error_type": type(error).__name__}
         # Stratégies de déploiement : canary (sécurité) puis A/B testing (qualité), décisions automatiques.
         try:
             report["strategy"] = drive_strategy()

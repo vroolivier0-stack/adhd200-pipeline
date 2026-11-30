@@ -235,3 +235,29 @@ def canary_should_start(state):
     candidate = state.get("catalog_challenger")
     return bool(candidate and not state.get("challenger") and state.get("catalog_challenger_selected")
                 and candidate not in state.get("decided", []) and candidate != state.get("champion"))
+
+
+# ---------- FinOps : piloter les coûts avant de dépenser ----------
+
+def training_spend(history, now, rates):
+    """GPU consommé cette semaine et dépense du mois (équivalent cloud), d'après les entraînements envoyés."""
+    from datetime import datetime, timezone
+    sent = [h for h in history if h.get("stage") == "submitted"]
+    per = float(rates["gpu_hours_per_training"])
+    month = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m")
+    week_hours = per * sum(1 for h in sent if now - h["at"] < 7 * 86400)
+    month_count = sum(1 for h in sent if datetime.fromtimestamp(h["at"], timezone.utc).strftime("%Y-%m") == month)
+    return {"trainings_sent": len(sent), "gpu_hours_week": week_hours,
+            "gpu_quota_hours_week": float(rates["kaggle_gpu_quota_hours_per_week"]),
+            "month_eur": round(month_count * per * rates["cloud_gpu_eur_per_hour"], 2),
+            "monthly_budget_eur": float(rates["monthly_budget_eur"])}
+
+
+def budget_decision(spend, rates):
+    """Refuser un entraînement qui dépasserait le quota GPU de la semaine ou le budget du mois."""
+    per = float(rates["gpu_hours_per_training"])
+    if spend["gpu_hours_week"] + per > spend["gpu_quota_hours_week"]:
+        return "gpu_quota"
+    if spend["month_eur"] + per * rates["cloud_gpu_eur_per_hour"] > spend["monthly_budget_eur"]:
+        return "monthly_budget"
+    return "ok"

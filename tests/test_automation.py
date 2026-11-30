@@ -241,6 +241,24 @@ class AutomationTests(unittest.TestCase):
              patch.object(drift_report, "current_table", return_value=few):
             self.assertEqual(drift_report.main()["status"], "not_enough_images")   # pas d'échec, on attend
 
+    def test_costs_are_steered_before_each_training(self):
+        from adhd.costs import estimate
+        rates = {"gpu_hours_per_training": 1.5, "kaggle_gpu_quota_hours_per_week": 30, "monthly_budget_eur": 2.0,
+                 "cloud_gpu_eur_per_hour": .6, "local_power_watts": 65, "electricity_eur_per_kwh": .25,
+                 "grid_gco2_per_kwh": 60, "cloud_cpu_eur_per_hour": .1, "gpu_hours_training": 1.5}
+        now = 1_800_000_000
+        sent = [{"stage": "submitted", "at": now - 3600}, {"stage": "requested", "at": now - 3700}]
+        spend = rules.training_spend(sent, now, rates)
+        self.assertEqual(spend["gpu_hours_week"], 1.5)
+        self.assertEqual(spend["month_eur"], .9)
+        self.assertEqual(rules.budget_decision(spend, rates), "ok")                  # 0,90 € + 0,90 € = 1,80 € ≤ 2 €
+        self.assertEqual(rules.budget_decision(dict(spend, monthly_budget_eur=1.0), rates), "monthly_budget")
+        self.assertEqual(rules.budget_decision(dict(spend, monthly_budget_eur=5.0), rates), "ok")
+        self.assertEqual(rules.budget_decision(dict(spend, gpu_hours_week=29.0, monthly_budget_eur=5.0), rates), "gpu_quota")
+        result = estimate([], rates, spend=spend)
+        self.assertEqual(result["training_gpu_hours"], 3.0)                             # session initiale + 1 envoi
+        self.assertEqual(result["pilotage"]["gpu_quota_hours_week"], 30.0)
+
 
 if __name__ == "__main__":
     unittest.main()

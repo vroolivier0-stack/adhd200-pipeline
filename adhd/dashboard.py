@@ -28,6 +28,7 @@ ALERTS = {
     'holdout_inputs_missing': 'évaluation sur les tests impossible : rapport des tests introuvable',
     'evidently_drift': 'rapport Evidently du jour : dérive des images reçues',
     'deployment_strategy_failed': 'canary / A/B testing : étape automatique en échec',
+    'budget_limit': 'entraînement non lancé : quota GPU de la semaine ou budget du mois atteint',
 }
 STAGES = {'requested': 'demandé', 'submitted': 'envoyé à Kaggle', 'completed': 'terminé : nouvelle version au registre',
           'timeout': 'délai dépassé', 'failed': 'échec de l’envoi'}
@@ -310,6 +311,13 @@ with supervision:
         d.metric('CO2 estimé', f"{costs['local_co2_g']} g")
         st.caption(f"Entraînement : {costs['training_gpu_hours']} h de carte graphique (équivalent cloud {costs['training_cloud_equivalent_eur']} €). "
                    'Durées mesurées par le pipeline ; tarifs = hypothèses réglables dans configs/service.yaml.')
+        pilot = costs.get('pilotage')
+        if pilot:
+            st.write('Pilotage automatique, vérifié avant chaque entraînement :')
+            e, f = st.columns(2)
+            e.metric('GPU Kaggle cette semaine', f"{pilot['gpu_hours_week']} h / {pilot['gpu_quota_hours_week']} h")
+            f.metric('Entraînements du mois (équivalent cloud)', f"{pilot['month_eur']} € / {pilot['monthly_budget_eur']} €")
+            st.caption('Au-delà, l’entraînement n’est pas lancé et une alerte apparaît. Un rapport complet (stockage compris) est écrit chaque jour.')
 
 with explanation:
     st.caption('Quelles zones de l’image ont le plus pesé dans le score ? En rouge : les plus influentes.')

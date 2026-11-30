@@ -16,6 +16,9 @@ jobs:
       - run: python deploy.py prepare --data "$RUNNER_TEMP/adhd_test"
       - run: docker compose config --quiet
       - run: docker compose build api
+      # La boîte d'Evidently aussi : elle doit se construire et charger Evidently (sinon le rapport de dérive casse).
+      - run: docker compose build drift-report
+      - run: docker run --rm adhd200-evidently:local python -c "from evidently import Report; from evidently.presets import DataDriftPreset"
       - run: docker compose up -d postgres
       - run: docker compose --profile test run --rm tests
       - run: docker compose --profile test run --rm dag-check

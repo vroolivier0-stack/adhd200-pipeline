@@ -47,6 +47,15 @@ def check():
         line = line.split("#")[0].strip()
         if line and "==" not in line:
             problems.append(f"dépendance non figée : {line}")
+    # Les images Docker aussi : chaque paquet installé par pip doit avoir sa version figée.
+    for dockerfile in sorted(ROOT.glob("Dockerfile*")):
+        for command in re.findall(r"pip install ([^&\n]+)", dockerfile.read_text()):
+            words = command.replace('"', " ").split()
+            for before, word in zip([""] + words, words):
+                if word.startswith("-") or before in {"-r", "--index-url"} or "://" in word:
+                    continue
+                if "==" not in word:
+                    problems.append(f"dépendance non figée : {word} ({dockerfile.name})")
     for name in REQUIRED:
         if not (ROOT / name).is_file():
             problems.append(f"règle d'équipe absente : {name}")

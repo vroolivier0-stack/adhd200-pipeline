@@ -53,7 +53,7 @@ services:
     environment: {<<: *env, APP_DSN_FILE: /run/secrets/test_dsn, RUN_RUNTIME_TESTS: "1"}
     secrets: [api_key, admin_key, test_dsn]
     # Les tests vérifient aussi la règle de déploiement continu et l'installateur.
-    volumes: ["./.runtime/testdata:/data", "./configs:/app/configs:ro", "./.github:/app/.github:ro", "./deploy.py:/app/deploy.py:ro"]
+    volumes: ["./.runtime/testdata:/data", "./configs:/app/configs:ro", "./.github:/app/.github:ro", "./deploy.py:/app/deploy.py:ro", "./docs:/app/docs:ro"]
     command: [python, /app/tests/run.py]
     depends_on: {postgres: {condition: service_healthy}}
     restart: "no"

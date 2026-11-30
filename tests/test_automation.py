@@ -275,6 +275,28 @@ class AutomationTests(unittest.TestCase):
         sql = (ROOT / "sql.sql").read_text()
         self.assertIn("ADD COLUMN IF NOT EXISTS out_of_distribution", sql)   # base existante mise à jour sans perte
 
+    def test_team_rules_and_quality_gate_are_enforced(self):
+        import json
+        import subprocess
+        import sys
+        workflow = (ROOT / ".github/workflows/pipeline.yml").read_text()
+        self.assertIn("python tests/quality_gate.py", workflow)           # avant les tests Docker
+        protection = json.loads((ROOT / ".github/branch_protection.json").read_text())
+        self.assertEqual(protection["required_status_checks"]["contexts"], ["test"])
+        self.assertFalse(protection["allow_force_pushes"])
+        self.assertIn("@", (ROOT / ".github/CODEOWNERS").read_text())
+        sys.path.insert(0, str(ROOT / "tests"))
+        import quality_gate
+        self.assertEqual(quality_gate.check(), [])
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(quality_gate, "ROOT", Path(directory)), \
+                 patch.object(quality_gate, "tracked_files", return_value=[Path(directory) / "data/scan.nii.gz"]):
+                (Path(directory) / "requirements.txt").write_text("numpy\n")
+                problems = quality_gate.check()
+        self.assertTrue(any("fichier interdit" in p for p in problems))
+        self.assertTrue(any("non figée" in p for p in problems))
+        self.assertTrue(any("CODEOWNERS" in p for p in problems))
+
 
 if __name__ == "__main__":
     unittest.main()

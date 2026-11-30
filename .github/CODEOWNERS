@@ -1,0 +1,31 @@
+# Qui relit quoi. Une pull request qui touche ces fichiers demande la relecture de leur responsable.
+# Projet réalisé seul : un seul compte. Dans une équipe, chaque ligne recevrait le compte (ou l'équipe
+# GitHub) du rôle indiqué en commentaire — voir docs/equipe.md.
+
+# Par défaut : responsable technique (lead MLOps)
+*                                   @vroolivier0-stack
+
+# Ingénierie des données (bloc 3) : collecte, préparation, recette, pseudonymisation
+/adhd/flow.py                       @vroolivier0-stack
+/adhd/data.py                       @vroolivier0-stack
+/adhd/historical.py                 @vroolivier0-stack
+/adhd/intake/                       @vroolivier0-stack
+/configs/pipeline.yaml              @vroolivier0-stack
+
+# Science des données / ML : modèles, entraînement, métriques, règles de choix
+/adhd/learning.py                   @vroolivier0-stack
+/adhd/train.py                      @vroolivier0-stack
+/configs/training.yaml              @vroolivier0-stack
+
+# MLOps : cycle de vie automatique, déploiement, CI/CD, infrastructure
+/adhd/automation.py                 @vroolivier0-stack
+/adhd/rules.py                      @vroolivier0-stack
+/adhd/registry_deployment.py        @vroolivier0-stack
+/.github/                           @vroolivier0-stack
+/compose.yaml                       @vroolivier0-stack
+/deploy.py                          @vroolivier0-stack
+/dags/                              @vroolivier0-stack
+
+# Conformité (RGPD, sécurité) : identités, clés, seuils de service
+/adhd/identity.py                   @vroolivier0-stack
+/configs/service.yaml               @vroolivier0-stack

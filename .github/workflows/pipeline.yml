@@ -11,6 +11,8 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with: {python-version: "3.12"}
+      # Porte qualité : secrets, données patient, Python invalide, dépendances, règles d'équipe.
+      - run: python tests/quality_gate.py
       - run: python deploy.py prepare --data "$RUNNER_TEMP/adhd_test"
       - run: docker compose config --quiet
       - run: docker compose build api

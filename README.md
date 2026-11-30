@@ -237,6 +237,9 @@ Référence : The ADHD-200 Consortium, « The ADHD-200 Consortium: a model to ad
 
 | Document | Contenu |
 | --- | --- |
+| [docs/cahier_des_charges.md](docs/cahier_des_charges.md) | Le besoin (fictif) de l'entreprise et la réponse, exigence par exigence |
+| [docs/donnees_et_preparation.md](docs/donnees_et_preparation.md) | Rapport sur les données et leur préparation |
+| [docs/api.md](docs/api.md) | Guide de l'API : accès, entrées, sorties, erreurs |
 | [docs/architecture.md](docs/architecture.md) | L'architecture en une page : où tourne quoi, ce qui se déclenche seul |
 | [docs/model_card.md](docs/model_card.md) | Fiche d'identité du modèle : données, résultats, limites (une fiche est aussi produite seule pour chaque champion) |
 | [docs/equipe.md](docs/equipe.md) | Organisation d'équipe, parcours d'une modification, qualité |

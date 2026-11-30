@@ -84,9 +84,14 @@ def training_decision(history, identifier, now, policy):
     return "submit"
 
 
-def retraining_due(new_subjects, last_requested_subjects, policy):
-    """Assez de nouveaux patients diagnostiqués depuis la dernière demande ?"""
-    return new_subjects - last_requested_subjects >= policy["minimum_new_training_subjects"]
+def retraining_due(new_subjects, last_requested_subjects, policy, problem=False):
+    """Réentraîner ? Deux déclencheurs (consigne du Final Project) :
+    - de nouvelles données : 20 nouveaux patients diagnostiqués depuis la dernière demande ;
+    - une dérive ou une baisse de performance détectée : le seuil descend à 10, pour réagir plus tôt.
+    Jamais sans nouveaux patients diagnostiqués : on ne réentraîne pas sur les mêmes données."""
+    minimum = (policy.get("minimum_new_training_subjects_on_alert", policy["minimum_new_training_subjects"])
+               if problem else policy["minimum_new_training_subjects"])
+    return new_subjects - last_requested_subjects >= minimum
 
 
 def select_reserve(records, size):

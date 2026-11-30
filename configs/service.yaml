@@ -22,6 +22,7 @@ standardized_shift_threshold: 2
 performance_auc_drop: 0.10
 batch_delay_seconds: 1200
 minimum_new_training_subjects: 20
+minimum_new_training_subjects_on_alert: 10   # dérive ou baisse de performance détectée : réentraîner plus tôt
 
 # --- Cycle de vie automatique (bloc 4) : aucune décision humaine, des garde-fous.
 automatic_retraining: true

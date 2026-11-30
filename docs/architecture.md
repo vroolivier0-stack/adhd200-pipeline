@@ -17,6 +17,8 @@
 
 Les IRM restent sur la machine. Seul un paquet pseudonymisé, contrôlé par le code, part vers Kaggle.
 
+**Montée en charge** : les tâches passent par une file d'attente en base, que plusieurs workers peuvent vider en parallèle sans doublon (`docker compose up -d --scale worker=3`) ; l'API traite les IRM par lots de 4 et limite les demandes simultanées.
+
 ## Ce qui se déclenche tout seul
 
 | Quand | Quoi | Fichier |

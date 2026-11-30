@@ -131,7 +131,7 @@ def monitor():
         from .automation import request_training,last_requested_subjects
         from .rules import retraining_due
         report['new_labeled_subjects']=len(new)
-        if retraining_due(len(new),last_requested_subjects(),policy):
+        if retraining_due(len(new),last_requested_subjects(),policy,detected):
             snapshot={'rows':new,'champion':current['champion'],'test_used':False,'drift_or_performance_drop':detected};identifier=hashlib.sha256(json.dumps(snapshot,sort_keys=True).encode()).hexdigest();path=root()/'reference/compact/retraining'/(identifier+'.json')
             save_json(path,snapshot);event('retraining',{'snapshot':path.relative_to(root()).as_posix(),'subjects':len(new),'drift_or_performance_drop':detected},identifier)
             if policy['automatic_retraining']:

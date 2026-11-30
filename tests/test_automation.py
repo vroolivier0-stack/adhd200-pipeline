@@ -77,6 +77,9 @@ class AutomationTests(unittest.TestCase):
         self.assertTrue(rules.retraining_due(20, 0, POLICY))
         self.assertFalse(rules.retraining_due(25, 20, POLICY))
         self.assertTrue(rules.retraining_due(40, 20, POLICY))
+        alert = dict(POLICY, minimum_new_training_subjects_on_alert=10)
+        self.assertFalse(rules.retraining_due(10, 0, alert))              # sans alerte : 20 nécessaires
+        self.assertTrue(rules.retraining_due(10, 0, alert, problem=True))  # dérive ou baisse détectée : 10 suffisent
 
     def test_training_progress_detects_end_and_timeout(self):
         history = [{"stage": "requested", "identifier": "a", "at": 0, "registry_max_version": 4}]

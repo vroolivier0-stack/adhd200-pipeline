@@ -15,6 +15,7 @@ Règle d'adoption : **on n'adopte une nouveauté que si les tests passent et si 
 
 | Sujet | Source | Ce que j'en ai fait |
 | --- | --- | --- |
+| pandas 3.1 et numpy 2.5 proposés par Dependabot (30/11/2026) | Pull requests #8 et #9 | Refusés par les tests (incompatibles avec Evidently 0.7.17) ; versions figées à pandas 2.2.3 et numpy 2.2.6 |
 | MLflow : étiquettes (« aliases ») à la place des anciennes étapes du registre | [Registre de modèles MLflow](https://mlflow.org/docs/latest/ml/model-registry/) | Les étiquettes `champion` / `challenger` pilotent tout le déploiement |
 | Evidently 0.7 : nouvelle façon d'écrire un rapport | [Evidently](https://docs.evidentlyai.com/) | Rapport de dérive réécrit avec la nouvelle interface, dans sa propre boîte Docker |
 | Airflow 3 : authentification simple réservée au développement | [Airflow 3.3.2](https://airflow.apache.org/docs/apache-airflow/3.3.2/core-concepts/auth-manager/simple/index.html) | Interface Airflow accessible seulement depuis la machine |

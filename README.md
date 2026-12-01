@@ -243,6 +243,7 @@ Référence : The ADHD-200 Consortium, « The ADHD-200 Consortium: a model to ad
 | [docs/architecture.md](docs/architecture.md) | L'architecture en une page : où tourne quoi, ce qui se déclenche seul |
 | [docs/model_card.md](docs/model_card.md) | Fiche d'identité du modèle : données, résultats, limites (une fiche est aussi produite seule pour chaque champion) |
 | [docs/equipe.md](docs/equipe.md) | Organisation d'équipe, parcours d'une modification, qualité |
+| [docs/accessibilite.md](docs/accessibilite.md) | Accessibilité : ce qui est en place, ce qui reste à faire |
 | [docs/veille.md](docs/veille.md) | Veille technologique : automatique chaque semaine, et ce qu'elle a changé |
 | [docs/operations.md](docs/operations.md) | Installation détaillée, Kaggle, modèles, sauvegardes |
 | [docs/decisions.md](docs/decisions.md) | Décisions prises et leurs raisons |

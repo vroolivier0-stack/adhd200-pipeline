@@ -1,5 +1,6 @@
 """Reconnaître les types d'images à partir des noms observés."""
 
+
 def classify(relative):
     """Renvoyer anatomical, rest ou unsupported.
 
@@ -17,11 +18,6 @@ def classify(relative):
     ):
         return "rest"
 
-    anatomy = any(
-        part == "anat" or part.startswith("anat_") for part in folders
-    )
-    t1 = (
-        name in {"mprage.nii", "mprage.nii.gz"}
-        or name.endswith(("_t1w.nii", "_t1w.nii.gz"))
-    )
+    anatomy = any(part == "anat" or part.startswith("anat_") for part in folders)
+    t1 = name in {"mprage.nii", "mprage.nii.gz"} or name.endswith(("_t1w.nii", "_t1w.nii.gz"))
     return "anatomical" if anatomy and t1 else "unsupported"

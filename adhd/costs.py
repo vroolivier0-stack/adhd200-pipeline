@@ -6,6 +6,7 @@ et en euros avec les tarifs de configs/service.yaml (rubrique « costs »).
 Ces tarifs sont des HYPOTHÈSES réglables : le résultat est un ordre de
 grandeur, pas une facture.
 """
+
 import os
 
 MEASURED = """
@@ -32,10 +33,13 @@ def estimate(tasks, rates, storage_gib=None, spend=None):
         gpu_hours += spend["trainings_sent"] * float(rates.get("gpu_hours_per_training", 0))
     result = {
         "tasks": [
-            {"task": t["kind"], "runs": int(t["runs"]),
-             "seconds_total": round(float(t["seconds"] or 0), 2),
-             "seconds_mean": round(float(t["seconds"] or 0) / max(int(t["runs"]), 1), 3),
-             "peak_memory_mib": round(float(t["peak_mib"] or 0), 1)}
+            {
+                "task": t["kind"],
+                "runs": int(t["runs"]),
+                "seconds_total": round(float(t["seconds"] or 0), 2),
+                "seconds_mean": round(float(t["seconds"] or 0) / max(int(t["runs"]), 1), 3),
+                "peak_memory_mib": round(float(t["peak_mib"] or 0), 1),
+            }
             for t in tasks
         ],
         "compute_hours": round(hours, 4),
@@ -53,14 +57,14 @@ def estimate(tasks, rates, storage_gib=None, spend=None):
     if storage_gib is not None:
         total = sum(storage_gib.values())
         result["storage_gib"] = {k: round(v, 2) for k, v in storage_gib.items()}
-        result["storage_cloud_equivalent_eur_per_month"] = round(
-            total * rates["storage_eur_per_gb_month"], 2)
+        result["storage_cloud_equivalent_eur_per_month"] = round(total * rates["storage_eur_per_gb_month"], 2)
     return result
 
 
 def summary():
     """Coûts de calcul d'après la base (rapide : utilisé par le tableau de bord)."""
     from .utils import db, settings
+
     rates = settings().get("costs")
     if not rates:
         return None
@@ -72,15 +76,18 @@ def summary():
 def current_spend(rates):
     import time
     from .rules import training_spend
+
     if "gpu_hours_per_training" not in rates:
         return None
     from .automation import training_history
+
     return training_spend(training_history(), time.time(), rates)
 
 
 def report():
     """Rapport complet, taille des dossiers comprise (commande : adhd.cli costs)."""
     from .utils import db, root, settings
+
     sizes = {}
     for name in STORED:
         total = 0
@@ -90,7 +97,7 @@ def report():
                     total += os.path.getsize(os.path.join(directory, file))
                 except OSError:
                     pass
-        sizes[name] = total / 1024 ** 3
+        sizes[name] = total / 1024**3
     with db() as conn:
         tasks = conn.execute(MEASURED).fetchall()
     rates = settings()["costs"]

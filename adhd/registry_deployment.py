@@ -1,4 +1,5 @@
 """Alias MLflow comme état souhaité ; cache local vérifié pour l'inférence."""
+
 import argparse
 from datetime import datetime, timezone
 import os
@@ -14,6 +15,7 @@ URI = "https://dagshub.com/vroolivier0/adhd200-pipeline.mlflow"
 
 def client():
     import mlflow
+
     os.environ["MLFLOW_TRACKING_USERNAME"] = "vroolivier0"
     # Sur la machine : secret Docker. Sur Kaggle : variable fournie par le secret du notebook.
     if not os.environ.get("MLFLOW_TRACKING_PASSWORD") or Path("/run/secrets/mlflow_password").exists():
@@ -24,10 +26,12 @@ def client():
 
 
 def validate_manifest(manifest, version):
-    if (str(manifest.get("mlflow_version")) != str(version.version)
+    if (
+        str(manifest.get("mlflow_version")) != str(version.version)
         or manifest.get("mlflow_run") != version.run_id
         or manifest.get("synthetic") is not False
-        or manifest.get("schema_version") != 1):
+        or manifest.get("schema_version") != 1
+    ):
         raise ValueError("Manifeste incompatible avec la version du registre")
     if str(version.status) != "READY":
         raise ValueError("Version du registre non prête")
@@ -36,8 +40,10 @@ def validate_manifest(manifest, version):
 def desired_versions(c):
     """Versions désignées par les étiquettes ; None si l'étiquette n'existe pas encore."""
     aliases = c.get_registered_model(NAME).aliases or {}
-    return {alias: (c.get_model_version_by_alias(NAME, alias) if alias in aliases else None)
-            for alias in ("champion", "challenger")}
+    return {
+        alias: (c.get_model_version_by_alias(NAME, alias) if alias in aliases else None)
+        for alias in ("champion", "challenger")
+    }
 
 
 def same(a, b):
@@ -46,15 +52,16 @@ def same(a, b):
 
 def fetch_release(c, version):
     from .cli import import_model
+
     digest = version.tags.get("deployment_manifest_sha256")
     if not digest or len(digest) != 64:
         raise ValueError("Paquet de déploiement non publié pour cette version")
     with tempfile.TemporaryDirectory() as directory:
         folder = Path(c.download_artifacts(version.run_id, "deployment", directory))
         files = list(folder.rglob("*"))
-        if (any(path.is_symlink() for path in files)
-            or {path.relative_to(folder).as_posix() for path in files if path.is_file()}
-               != {"release.json", "best.pt", "model_card.md"}):
+        if any(path.is_symlink() for path in files) or {
+            path.relative_to(folder).as_posix() for path in files if path.is_file()
+        } != {"release.json", "best.pt", "model_card.md"}:
             raise ValueError("Paquet distant inattendu")
         if fingerprint(folder / "release.json") != digest:
             raise ValueError("Empreinte du manifeste distant différente")
@@ -69,6 +76,7 @@ def deploy_from_registry():
     from .service import state, lock, load
     from .rules import validate_candidate
     from .utils import settings
+
     c = client()
     versions = {alias: v for alias, v in desired_versions(c).items() if v is not None}
     if "champion" not in versions:
@@ -83,18 +91,23 @@ def deploy_from_registry():
         raise ValueError("Alias modifiés pendant le déploiement : état servi conservé")
     with lock:
         old = state()
-        new = {"champion": installed["champion"], "challenger": None, "fraction": 0,
-               "previous": old.get("champion") if old.get("champion") != installed["champion"]
-                           else old.get("previous"),
-               "catalog_challenger": installed.get("challenger"),
-               # Canary automatique seulement pour une version choisie par la règle (étiquette « selection »).
-               "catalog_challenger_selected": bool(versions.get("challenger") and
-                                                   (versions["challenger"].tags or {}).get("selection")),
-               # Versions déjà décidées (refusées ou ancien champion) : jamais remises en canary.
-               "decided": old.get("decided", []),
-               "registry_versions": {alias: str(value.version) for alias, value in versions.items()},
-               "registry_runs": {alias: value.run_id for alias, value in versions.items()},
-               "registry_uri": URI, "registry_checked_at": datetime.now(timezone.utc).isoformat()}
+        new = {
+            "champion": installed["champion"],
+            "challenger": None,
+            "fraction": 0,
+            "previous": old.get("champion") if old.get("champion") != installed["champion"] else old.get("previous"),
+            "catalog_challenger": installed.get("challenger"),
+            # Canary automatique seulement pour une version choisie par la règle (étiquette « selection »).
+            "catalog_challenger_selected": bool(
+                versions.get("challenger") and (versions["challenger"].tags or {}).get("selection")
+            ),
+            # Versions déjà décidées (refusées ou ancien champion) : jamais remises en canary.
+            "decided": old.get("decided", []),
+            "registry_versions": {alias: str(value.version) for alias, value in versions.items()},
+            "registry_runs": {alias: value.run_id for alias, value in versions.items()},
+            "registry_uri": URI,
+            "registry_checked_at": datetime.now(timezone.utc).isoformat(),
+        }
         save_json(root() / "models/compact/deployment.json", new)
     event("deployment", {"source": "registry_aliases", **new})
     return new
@@ -102,13 +115,16 @@ def deploy_from_registry():
 
 def promote_registry(identifier):
     from .service import state
+
     c = client()
     desired = desired_versions(c)
     old = state()
     candidate = read(root() / "models/compact" / identifier / "release.json")
-    if (candidate["mlflow_run"] != desired["challenger"].run_id
+    if (
+        candidate["mlflow_run"] != desired["challenger"].run_id
         or str(candidate["mlflow_version"]) != str(desired["challenger"].version)
-        or str(desired["champion"].version) != old["registry_versions"]["champion"]):
+        or str(desired["champion"].version) != old["registry_versions"]["champion"]
+    ):
         raise ValueError("Alias changés depuis la préparation du canary")
     c.set_registered_model_alias(NAME, "champion", desired["challenger"].version)
     c.set_registered_model_alias(NAME, "challenger", desired["champion"].version)
@@ -117,6 +133,7 @@ def promote_registry(identifier):
 
 def check_registry():
     from .service import state
+
     current = state()
     if "registry_versions" not in current:
         result = {"status": "not_configured", "served_model_preserved": True}
@@ -124,23 +141,32 @@ def check_registry():
         try:
             wanted = desired_versions(client())
         except Exception as error:
-            result = {"status": "registry_unavailable", "error_type": type(error).__name__,
-                      "served_model_preserved": True}
+            result = {
+                "status": "registry_unavailable",
+                "error_type": type(error).__name__,
+                "served_model_preserved": True,
+            }
         else:
+
             def served(identifier):
                 if not identifier:
                     return None
                 manifest = read(root() / "models/compact" / identifier / "release.json")
                 return (str(manifest["mlflow_version"]), manifest["mlflow_run"])
+
             def remote(version):
                 return None if version is None else (str(version.version), version.run_id)
+
             mismatches = []
             if served(current["champion"]) != remote(wanted["champion"]):
                 mismatches.append("champion")
             if served(current.get("catalog_challenger")) != remote(wanted["challenger"]):
                 mismatches.append("challenger_catalog")
-            result = {"status": "mismatch" if mismatches else "aligned",
-                      "mismatches": mismatches, "served_model_preserved": True}
+            result = {
+                "status": "mismatch" if mismatches else "aligned",
+                "mismatches": mismatches,
+                "served_model_preserved": True,
+            }
     save_json(root() / "reports/compact/registry_alignment.json", result)
     if result["status"] in {"mismatch", "registry_unavailable"}:
         event("alert", {"code": "registry_" + result["status"], **result})
@@ -151,6 +177,7 @@ def check_registry():
 def publish_deployment_package(c, version, folder):
     """Joindre au registre le paquet servi (poids, manifeste, fiche) et son empreinte."""
     import shutil
+
     digest = fingerprint(Path(folder) / "release.json")
     existing = version.tags.get("deployment_manifest_sha256")
     if existing:
@@ -173,6 +200,7 @@ def finalize_campaign(runs_root):
     """
     from .rules import choose_version, alias_for_new_version
     from .utils import settings
+
     c = client()
     candidates = []
     for path in sorted(Path(runs_root).rglob("release/release.json")):
@@ -187,20 +215,26 @@ def finalize_campaign(runs_root):
     if chosen is None:
         return {"chosen": None, "candidates": len(candidates), "reason": "aucune version ne passe les seuils"}
     alias = alias_for_new_version(c.get_registered_model(NAME).aliases or {})
-    c.set_model_version_tag(NAME, chosen["version"], "selection",
-                            "regle: meilleure ROC-AUC de validation parmi les versions admissibles")
+    c.set_model_version_tag(
+        NAME, chosen["version"], "selection", "regle: meilleure ROC-AUC de validation parmi les versions admissibles"
+    )
     c.set_registered_model_alias(NAME, alias, chosen["version"])
     return {"chosen": chosen["version"], "alias": alias, "candidates": len(candidates)}
 
 
 def bootstrap():
     from .service import load
+
     c = client()
     versions = {}
     for number in ("3", "4"):
-        folders = [folder for folder in (root() / "models/compact").iterdir()
-                   if folder.is_dir() and (folder / "release.json").is_file()
-                   and str(read(folder / "release.json").get("mlflow_version")) == number]
+        folders = [
+            folder
+            for folder in (root() / "models/compact").iterdir()
+            if folder.is_dir()
+            and (folder / "release.json").is_file()
+            and str(read(folder / "release.json").get("mlflow_version")) == number
+        ]
         if len(folders) != 1:
             raise ValueError("Une copie locale unique est requise pour la version " + number)
         folder = folders[0]
@@ -219,6 +253,7 @@ def bootstrap():
         if not version.tags.get("deployment_manifest_sha256"):
             with tempfile.TemporaryDirectory() as directory:
                 import shutil
+
                 for name in ("release.json", "best.pt", "model_card.md"):
                     shutil.copyfile(folder / name, Path(directory) / name)
                 c.log_artifacts(version.run_id, directory, artifact_path="deployment")
@@ -230,6 +265,7 @@ def bootstrap():
 
 def restoration_exercise():
     from .service import state
+
     c = client()
     before = desired_versions(c)
     if str(before["champion"].version) != "3" or str(before["challenger"].version) != "4":
@@ -237,12 +273,17 @@ def restoration_exercise():
     if state().get("registry_versions", {}).get("champion") != "3":
         raise ValueError("Déployer d'abord depuis le registre")
     with db() as conn:
-        rows = conn.execute("SELECT id FROM items WHERE site='Brown' AND cohort='arrivals_reserve' AND status='predicted' ORDER BY id LIMIT 1").fetchall()
+        rows = conn.execute(
+            "SELECT id FROM items WHERE site='Brown' AND cohort='arrivals_reserve' AND status='predicted' ORDER BY id LIMIT 1"
+        ).fetchall()
     if not rows:
         raise ValueError("IRM Brown préparée requise")
     identifier = rows[0]["id"]
-    report = {"scope": "Exercice technique de restauration ; aucune promotion scientifique",
-              "started_at": datetime.now(timezone.utc).isoformat(), "steps": []}
+    report = {
+        "scope": "Exercice technique de restauration ; aucune promotion scientifique",
+        "started_at": datetime.now(timezone.utc).isoformat(),
+        "steps": [],
+    }
     path = root() / "reports/compact" / ("registry_restore_" + uuid.uuid4().hex + ".json")
     changed = False
     try:
@@ -258,7 +299,9 @@ def restoration_exercise():
         prediction = http("/predict", {"ids": [identifier]})["predictions"][0]
         if prediction["version"] != applied["champion"] or applied["registry_versions"]["champion"] != "4":
             raise AssertionError("L'API ne sert pas la version 4")
-        report["steps"].append({"registry_champion": "4", "served_version": prediction["version"], "score": prediction["score"]})
+        report["steps"].append(
+            {"registry_champion": "4", "served_version": prediction["version"], "score": prediction["score"]}
+        )
     except Exception as error:
         report.update(status="failed", error_type=type(error).__name__)
         raise
@@ -270,7 +313,9 @@ def restoration_exercise():
                 prediction = http("/predict", {"ids": [identifier]})["predictions"][0]
                 if prediction["version"] != applied["champion"] or applied["registry_versions"]["champion"] != "3":
                     raise AssertionError("Restauration de la version 3 non vérifiée")
-                report["steps"].append({"registry_champion": "3", "served_version": prediction["version"], "score": prediction["score"]})
+                report["steps"].append(
+                    {"registry_champion": "3", "served_version": prediction["version"], "score": prediction["score"]}
+                )
                 report["alignment"] = check_registry()
             except Exception as error:
                 report.update(status="restore_failed", restore_error_type=type(error).__name__)
@@ -288,9 +333,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("bootstrap", "deploy", "check", "restore-exercise"))
     args = parser.parse_args()
-    commands = {"bootstrap": bootstrap, "deploy": lambda: http("/deployment", {"action": "registry-deploy"}, admin=True),
-                "check": check_registry, "restore-exercise": restoration_exercise}
+    commands = {
+        "bootstrap": bootstrap,
+        "deploy": lambda: http("/deployment", {"action": "registry-deploy"}, admin=True),
+        "check": check_registry,
+        "restore-exercise": restoration_exercise,
+    }
     import json
+
     print(json.dumps(commands[args.command](), ensure_ascii=False))
 
 

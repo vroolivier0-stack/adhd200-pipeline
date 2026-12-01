@@ -17,11 +17,11 @@ Le projet a été réalisé seul. Cette page décrit comment il serait conduit p
 
 1. Une branche par modification, jamais de travail direct sur `main`.
 2. Une **pull request** avec le modèle `.github/pull_request_template.md` (liste de contrôle).
-3. **Vérification automatique** `test` : porte qualité (`tests/quality_gate.py`), construction Docker,
-   tests en base, contrôle des DAG. Une pull request ne déploie jamais.
+3. **Vérification automatique** `test` : porte qualité (`tests/quality_gate.py`), style PEP 8 (ruff),
+   construction Docker, tests en base, contrôle des DAG. Une pull request ne déploie jamais.
 4. **Relecture** par le responsable des fichiers touchés (`.github/CODEOWNERS`).
 5. Fusion dans `main` → **déploiement continu** automatique sur la machine de production,
-   seulement si `test` est vert.
+   seulement si `test` est vert, puis **version étiquetée** automatique (GitHub Releases).
 
 ## Règles de la branche `main`
 
@@ -42,7 +42,9 @@ gh api -X PUT repos/vroolivier0-stack/adhd200-pipeline/branches/main/protection 
 
 `tests/quality_gate.py` refuse : du Python qui ne compile pas ; un fichier de données patient ou de secret
 suivi par Git (IRM, `.npz`, manifeste, clé, `.env`) ; un motif de jeton ou de clé dans le code ;
-une dépendance non figée ; l'absence de ces règles d'équipe. Puis les 46 tests automatiques
+une dépendance non figée ; l'absence de ces règles d'équipe. Ensuite **ruff** vérifie le style PEP 8
+(une instruction par ligne, imports en tête, aucun import ni variable inutile ; règles dans `pyproject.toml`)
+et le formatage du code. Puis les 46 tests automatiques
 (dont 10 en base dans Docker) et le contrôle des DAG.
 
 ## Qui suit quoi en production

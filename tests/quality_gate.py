@@ -5,17 +5,33 @@ suivi par Git ; un motif de clé ou de jeton dans le code ; une dépendance non 
 l'absence des règles d'équipe (CODEOWNERS, modèle de pull request, docs/equipe.md).
 Code de sortie 0 = conforme, 1 = refus (la CI s'arrête, rien n'est déployé).
 """
+
 import re
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FORBIDDEN_FILES = re.compile(r"(^|/)(\.env(\..*)?|.*\.(nii|nii\.gz|npz|npy|pt|pth|key|pem|db|sqlite)|kaggle\.json|manifest\.json)$")
-SECRETS = [re.compile(p) for p in (r"ghp_[A-Za-z0-9]{36}", r"github_pat_[A-Za-z0-9_]{20,}", r"AKIA[0-9A-Z]{16}",
-                                   r"-----BEGIN [A-Z ]*PRIVATE KEY-----", r"\"key\"\s*:\s*\"[0-9a-f]{32}\"")]
-REQUIRED = (".github/CODEOWNERS", ".github/pull_request_template.md", "docs/equipe.md",
-            ".github/dependabot.yml", "docs/veille.md")
+FORBIDDEN_FILES = re.compile(
+    r"(^|/)(\.env(\..*)?|.*\.(nii|nii\.gz|npz|npy|pt|pth|key|pem|db|sqlite)|kaggle\.json|manifest\.json)$"
+)
+SECRETS = [
+    re.compile(p)
+    for p in (
+        r"ghp_[A-Za-z0-9]{36}",
+        r"github_pat_[A-Za-z0-9_]{20,}",
+        r"AKIA[0-9A-Z]{16}",
+        r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+        r"\"key\"\s*:\s*\"[0-9a-f]{32}\"",
+    )
+]
+REQUIRED = (
+    ".github/CODEOWNERS",
+    ".github/pull_request_template.md",
+    "docs/equipe.md",
+    ".github/dependabot.yml",
+    "docs/veille.md",
+)
 
 
 def tracked_files():
@@ -39,7 +55,10 @@ def check():
                 compile(path.read_text(encoding="utf-8"), relative, "exec")
             except SyntaxError as error:
                 problems.append(f"Python invalide : {relative} ligne {error.lineno}")
-        if path.suffix in {".py", ".yaml", ".yml", ".md", ".json", ".txt", ".toml", ".cfg"} and path.name != "quality_gate.py":
+        if (
+            path.suffix in {".py", ".yaml", ".yml", ".md", ".json", ".txt", ".toml", ".cfg"}
+            and path.name != "quality_gate.py"
+        ):
             text = path.read_text(encoding="utf-8", errors="ignore")
             if any(p.search(text) for p in SECRETS):
                 problems.append(f"motif de secret dans : {relative}")

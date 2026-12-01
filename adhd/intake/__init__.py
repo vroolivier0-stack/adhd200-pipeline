@@ -10,5 +10,4 @@ Ordre d'exécution (chaque étape lit le rapport de la précédente) :
 Lancement :  python -m adhd.cli intake <étape> -- <arguments de l'étape>
 """
 
-STEPS = ("technical_profile", "validate_dataset", "match_phenotypes",
-         "bias_audit", "split_dataset")
+STEPS = ("technical_profile", "validate_dataset", "match_phenotypes", "bias_audit", "split_dataset")

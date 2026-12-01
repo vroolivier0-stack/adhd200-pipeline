@@ -5,6 +5,7 @@ Lit la liste des fichiers modifiés et produit un commentaire : quel rôle doit 
 workflow .github/workflows/review.yml. Il informe ; il ne bloque rien (la porte qualité
 et les tests, eux, bloquent).
 """
+
 import sys
 from fnmatch import fnmatch
 from pathlib import Path
@@ -12,9 +13,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 WATCH = (
     (("configs/service.yaml",), "Seuils de service modifiés : justifier chaque valeur dans la pull request."),
-    (("configs/pipeline.yaml", "adhd/data.py"), "Recette de préparation touchée : le paquet d'entraînement et le modèle devront être refaits."),
+    (
+        ("configs/pipeline.yaml", "adhd/data.py"),
+        "Recette de préparation touchée : le paquet d'entraînement et le modèle devront être refaits.",
+    ),
     (("adhd/identity.py",), "Pseudonymisation touchée : relecture du référent conformité indispensable."),
-    ((".github/*", "deploy.py", "compose.yaml", "dags/*"), "Chaîne de déploiement modifiée : vérifier l'onglet Actions après la fusion."),
+    (
+        (".github/*", "deploy.py", "compose.yaml", "dags/*"),
+        "Chaîne de déploiement modifiée : vérifier l'onglet Actions après la fusion.",
+    ),
 )
 
 
@@ -32,7 +39,7 @@ def owners():
 
 def role_for(path, rules):
     found = "responsable technique"
-    for pattern, role in rules:                     # comme GitHub : la dernière règle qui correspond l'emporte
+    for pattern, role in rules:  # comme GitHub : la dernière règle qui correspond l'emporte
         p = pattern.lstrip("/")
         if pattern == "*" or path == p or (p.endswith("/") and path.startswith(p)) or fnmatch(path, p):
             found = role
@@ -50,8 +57,11 @@ def review(changed):
     if any(p.startswith("adhd/") for p in changed) and not any(p.startswith("tests/") for p in changed):
         alerts.append("Code modifié sans test modifié : un test couvre-t-il ce changement ?")
     lines += ["", "**Points de vigilance :**"] + ([f"- {a}" for a in alerts] or ["- aucun point particulier"])
-    lines += ["", "_Ce message est produit automatiquement. Il ne remplace pas la relecture humaine ; "
-              "la porte qualité et les tests, eux, bloquent la fusion en cas de problème._"]
+    lines += [
+        "",
+        "_Ce message est produit automatiquement. Il ne remplace pas la relecture humaine ; "
+        "la porte qualité et les tests, eux, bloquent la fusion en cas de problème._",
+    ]
     return "\n".join(lines)
 
 

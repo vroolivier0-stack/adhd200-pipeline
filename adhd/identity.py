@@ -8,6 +8,7 @@ toujours le même code : c'est ce qui permet de le suivre sans le nommer.
 La clé reste hors du code et hors du dépôt Git. Ce mécanisme protège les
 identifiants ; il ne rend pas les images anonymes.
 """
+
 import hashlib
 import hmac
 import os
@@ -17,8 +18,14 @@ import stat
 
 # Code numérique de chaque hôpital dans la collection ADHD-200.
 SITE_CODES = {
-    "PEK": "1", "Brown": "2", "KKI": "3", "NeuroIMAGE": "4",
-    "NYU": "5", "OHSU": "6", "Pittsburgh": "7", "WashU": "8",
+    "PEK": "1",
+    "Brown": "2",
+    "KKI": "3",
+    "NeuroIMAGE": "4",
+    "NYU": "5",
+    "OHSU": "6",
+    "Pittsburgh": "7",
+    "WashU": "8",
 }
 PSEUDONYM = re.compile(r"sub_[0-9a-f]{32}")
 PATIENT_FOLDER = re.compile(r"(?:sub-)?([0-9]{5,7})")
@@ -79,10 +86,7 @@ def subject_for(row, key_loader):
 def patient_from_path(relative):
     """Retrouver le numéro de dossier dans un chemin du dépôt brut,
     par exemple Brown/0026001/session_1/anat_1/mprage.nii.gz."""
-    found = {
-        match.group(1) for part in Path(relative).parts[1:-1]
-        if (match := PATIENT_FOLDER.fullmatch(part))
-    }
+    found = {match.group(1) for part in Path(relative).parts[1:-1] if (match := PATIENT_FOLDER.fullmatch(part))}
     if len(found) != 1:
         raise ValueError("Numéro de dossier introuvable ou ambigu.")
     return found.pop()

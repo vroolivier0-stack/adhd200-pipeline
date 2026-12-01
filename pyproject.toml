@@ -1,0 +1,10 @@
+# Style du code : PEP 8 vérifié par ruff, à chaque pull request (CI) et dans la porte qualité.
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["__pycache__"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F"]
+# Longueur des lignes : gérée par « ruff format ». Restent seulement de longues chaînes (requêtes SQL, textes affichés).
+ignore = ["E501"]

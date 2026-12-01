@@ -32,8 +32,11 @@ def save_json(path, content):
     with temporary.open("x", encoding="utf-8") as stream:
         os.chmod(temporary, 0o600)
         json.dump(
-            content, stream, ensure_ascii=False,
-            indent=2, allow_nan=False,
+            content,
+            stream,
+            ensure_ascii=False,
+            indent=2,
+            allow_nan=False,
         )
         stream.write("\n")
     temporary.replace(path)
@@ -95,10 +98,7 @@ def run(root, report_dir, quarantine_dir, review_file):
 
                 # Le prétraitement prévu utilise des distances en millimètres.
                 # Une autre unité devra être traitée explicitement.
-                if (
-                    technical["status"] == "ok"
-                    and technical.get("spatial_unit") != "mm"
-                ):
+                if technical["status"] == "ok" and technical.get("spatial_unit") != "mm":
                     reasons.append("unite_spatiale_a_verifier")
 
             if relative == reviewed_path:
@@ -144,30 +144,36 @@ def run(root, report_dir, quarantine_dir, review_file):
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
 
     quarantine_path = quarantine_dir / f"quarantine_{run_id}.json"
-    save_json(quarantine_path, {
-        "schema_version": 1,
-        "run_id": run_id,
-        "isolation_method": "exclusion_from_accepted_manifest",
-        "raw_preserved": True,
-        "records": rejected,
-    })
+    save_json(
+        quarantine_path,
+        {
+            "schema_version": 1,
+            "run_id": run_id,
+            "isolation_method": "exclusion_from_accepted_manifest",
+            "raw_preserved": True,
+            "records": rejected,
+        },
+    )
 
     manifest_path = report_dir / f"validation_{run_id}.json"
-    save_json(manifest_path, {
-        "schema_version": 1,
-        "validation_version": "validation_v1",
-        "run_id": run_id,
-        "started_at": started.isoformat(),
-        "finished_at": finished.isoformat(),
-        "duration_seconds": (finished - started).total_seconds(),
-        "review_file": review_file.name,
-        "review_file_sha256": fingerprint(review_file),
-        "reviewed_source_found": reviewed_found,
-        "quarantine_manifest": quarantine_path.name,
-        "summary": dict(counts),
-        "accepted_records": accepted,
-        "excluded_rest_paths": excluded_rest,
-    })
+    save_json(
+        manifest_path,
+        {
+            "schema_version": 1,
+            "validation_version": "validation_v1",
+            "run_id": run_id,
+            "started_at": started.isoformat(),
+            "finished_at": finished.isoformat(),
+            "duration_seconds": (finished - started).total_seconds(),
+            "review_file": review_file.name,
+            "review_file_sha256": fingerprint(review_file),
+            "reviewed_source_found": reviewed_found,
+            "quarantine_manifest": quarantine_path.name,
+            "summary": dict(counts),
+            "accepted_records": accepted,
+            "excluded_rest_paths": excluded_rest,
+        },
+    )
 
     print("\nVALIDATION TERMINÉE")
     print(f"Images acceptées : {counts['accepted']}")
@@ -175,9 +181,7 @@ def run(root, report_dir, quarantine_dir, review_file):
     print(f"Images REST exclues : {counts['rest']}")
     print(f"Image de la décision OHSU retrouvée : {reviewed_found}")
 
-    reasons = Counter(
-        reason for record in rejected for reason in record["reasons"]
-    )
+    reasons = Counter(reason for record in rejected for reason in record["reasons"])
     print(f"Motifs de quarantaine : {dict(reasons)}")
     print(f"Durée : {(finished - started).total_seconds():.1f} secondes")
     print(f"Liste privée des images acceptées : {manifest_path.name}")
@@ -185,10 +189,7 @@ def run(root, report_dir, quarantine_dir, review_file):
     print("Aucun fichier brut modifié.")
 
     if not reviewed_found:
-        print(
-            "ATTENTION : l'image concernée par la décision OHSU "
-            "n'est plus présente dans les fichiers parcourus."
-        )
+        print("ATTENTION : l'image concernée par la décision OHSU n'est plus présente dans les fichiers parcourus.")
 
 
 def main():

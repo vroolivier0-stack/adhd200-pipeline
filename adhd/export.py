@@ -37,9 +37,7 @@ def safe_child(root, relative):
 def run(args):
     os.umask(0o077)
 
-    preparation = json.loads(
-        args.preparation_report.read_text(encoding="utf-8")
-    )
+    preparation = json.loads(args.preparation_report.read_text(encoding="utf-8"))
     if (
         preparation.get("preparation_version") != "historical_preparation_v1"
         or preparation.get("status") != "complete_for_selected_scope"
@@ -48,26 +46,17 @@ def run(args):
     ):
         raise RuntimeError("Un rapport de préparation complet et réussi est requis.")
 
-    prepared_root = safe_child(
-        args.processed_root, preparation["output_directory"]
-    )
+    prepared_root = safe_child(args.processed_root, preparation["output_directory"])
     if not prepared_root.is_dir():
         raise RuntimeError("Dossier des volumes préparés introuvable.")
 
     records = sorted(
-        (
-            row for row in preparation["prepared_records"]
-            if row["split"] in {"train", "validation"}
-        ),
-        key=lambda row: (
-            row["split"], row["pseudo_id"], row["source_sha256"]
-        ),
+        (row for row in preparation["prepared_records"] if row["split"] in {"train", "validation"}),
+        key=lambda row: (row["split"], row["pseudo_id"], row["source_sha256"]),
     )
     counts = Counter(row["split"] for row in records)
     if dict(counts) != {"train": 563, "validation": 119}:
-        raise RuntimeError(
-            "Ce premier export attend 563 images train et 119 validation."
-        )
+        raise RuntimeError("Ce premier export attend 563 images train et 119 validation.")
 
     seen_images = set()
     subjects = {}
@@ -85,19 +74,14 @@ def run(args):
         if previous_split != row["split"]:
             raise RuntimeError("Un patient apparaît dans les deux groupes.")
 
-        previous_content_split = contents.setdefault(
-            row["source_sha256"], row["split"]
-        )
+        previous_content_split = contents.setdefault(row["source_sha256"], row["split"])
         if previous_content_split != row["split"]:
             raise RuntimeError("Un contenu identique apparaît dans les deux groupes.")
 
     args.export_root.mkdir(parents=True, exist_ok=True, mode=0o700)
     args.private_report_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
 
-    run_id = (
-        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        + "_" + uuid.uuid4().hex[:8]
-    )
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "_" + uuid.uuid4().hex[:8]
     package = args.export_root / f"kaggle_{run_id}"
     package.mkdir(mode=0o700)
     (package / "images").mkdir(mode=0o700)
@@ -135,22 +119,26 @@ def run(args):
         del values, image
 
         exported_hash = fingerprint(destination)
-        export_rows.append({
-            "image_id": export_id,
-            "file": filename,
-            "split": row["split"],
-            "target": row["target_binary"],
-            "site": row["site"],
-            "sha256": exported_hash,
-        })
-        private_rows.append({
-            "image_id": export_id,
-            "pseudo_id": row["pseudo_id"],
-            "source_sha256": row["source_sha256"],
-            "prepared_relative_path": row["prepared_relative_path"],
-            "prepared_sha256": row["prepared_sha256"],
-            "exported_sha256": exported_hash,
-        })
+        export_rows.append(
+            {
+                "image_id": export_id,
+                "file": filename,
+                "split": row["split"],
+                "target": row["target_binary"],
+                "site": row["site"],
+                "sha256": exported_hash,
+            }
+        )
+        private_rows.append(
+            {
+                "image_id": export_id,
+                "pseudo_id": row["pseudo_id"],
+                "source_sha256": row["source_sha256"],
+                "prepared_relative_path": row["prepared_relative_path"],
+                "prepared_sha256": row["prepared_sha256"],
+                "exported_sha256": exported_hash,
+            }
+        )
 
         if number % 25 == 0 or number == len(records):
             print(f"Export local : {number}/{len(records)} images", flush=True)
@@ -168,9 +156,7 @@ def run(args):
     train_patients = {}
     for row in records:
         if row["split"] == "train":
-            previous = train_patients.setdefault(
-                row["pseudo_id"], row["target_binary"]
-            )
+            previous = train_patients.setdefault(row["pseudo_id"], row["target_binary"])
             if previous != row["target_binary"]:
                 raise RuntimeError("Classes contradictoires pour un patient.")
 
@@ -216,17 +202,20 @@ def run(args):
     )
 
     private_report = args.private_report_dir / f"kaggle_export_{run_id}.json"
-    save_json(private_report, {
-        "schema_version": 1,
-        "export_id": run_id,
-        "package_directory": package.name,
-        "source_preparation_run_id": preparation["run_id"],
-        "source_preparation_report_sha256": fingerprint(args.preparation_report),
-        "export_code_sha256": fingerprint(Path(__file__)),
-        "dataset_csv_sha256": fingerprint(table),
-        "summary": metadata,
-        "private_correspondences": private_rows,
-    })
+    save_json(
+        private_report,
+        {
+            "schema_version": 1,
+            "export_id": run_id,
+            "package_directory": package.name,
+            "source_preparation_run_id": preparation["run_id"],
+            "source_preparation_report_sha256": fingerprint(args.preparation_report),
+            "export_code_sha256": fingerprint(Path(__file__)),
+            "dataset_csv_sha256": fingerprint(table),
+            "summary": metadata,
+            "private_correspondences": private_rows,
+        },
+    )
 
     # Présent uniquement lorsque tous les fichiers et rapports sont enregistrés.
     (package / "LOCAL_EXPORT_COMPLETE.txt").write_text(
@@ -234,9 +223,7 @@ def run(args):
         encoding="utf-8",
     )
 
-    total_bytes = sum(
-        path.stat().st_size for path in package.rglob("*") if path.is_file()
-    )
+    total_bytes = sum(path.stat().st_size for path in package.rglob("*") if path.is_file())
     print("\nEXPORT LOCAL TERMINÉ")
     print(f"Entraînement : {counts['train']}")
     print(f"Validation : {counts['validation']}")

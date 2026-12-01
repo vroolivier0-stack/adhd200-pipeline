@@ -8,6 +8,7 @@ préparées et le même modèle :
 - « edge simulé » : un seul cœur de processeur, une image par appel (petit poste hospitalier).
 Les chiffres servent à justifier l'architecture ; ils ne changent aucune décision du modèle.
 """
+
 import os
 import platform
 import resource
@@ -22,8 +23,11 @@ LATEST = "reports/compact/benchmark/latest.json"
 
 def sample_volumes(limit=4):
     with db() as conn:
-        rows = conn.execute("SELECT prepared_ref,prepared_sha FROM items WHERE prepared_ref IS NOT NULL "
-                            "AND status IN ('prepared','predicted') ORDER BY id LIMIT %s", (limit,)).fetchall()
+        rows = conn.execute(
+            "SELECT prepared_ref,prepared_sha FROM items WHERE prepared_ref IS NOT NULL "
+            "AND status IN ('prepared','predicted') ORDER BY id LIMIT %s",
+            (limit,),
+        ).fetchall()
     arrays = []
     for row in rows:
         path = safe(root(), row["prepared_ref"])
@@ -36,6 +40,7 @@ def run(identifier, repeats=5):
     import numpy as np
     import torch
     from .learning import create_model, load_checkpoint
+
     folder = safe(root() / "models/compact", identifier)
     manifest = read(folder / "release.json")
     arrays = sample_volumes()
@@ -74,14 +79,19 @@ def run(identifier, repeats=5):
     finally:
         torch.set_num_threads(previous)
     report = {
-        "version": identifier, "registry_version": manifest.get("mlflow_version"),
+        "version": identifier,
+        "registry_version": manifest.get("mlflow_version"),
         "architecture": manifest["architecture"],
         "parameters": int(sum(p.numel() for p in model.parameters())),
-        "weights_mib": round((folder / "best.pt").stat().st_size / 2 ** 20, 2),
+        "weights_mib": round((folder / "best.pt").stat().st_size / 2**20, 2),
         "peak_process_mib": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1),
         "machine": {"cpu_count": os.cpu_count(), "system": platform.system(), "python": platform.python_version()},
-        "profiles": {"cold_start": {**cold, "threads": 2}, "real_time": {**realtime, "threads": 2},
-                     "batch_of_4": {**batch, "threads": 2}, "edge_simulated": {**edge, "threads": 1}},
+        "profiles": {
+            "cold_start": {**cold, "threads": 2},
+            "real_time": {**realtime, "threads": 2},
+            "batch_of_4": {**batch, "threads": 2},
+            "edge_simulated": {**edge, "threads": 1},
+        },
         "measured_at": datetime.now(timezone.utc).isoformat(),
         "limit": "Mesures CPU sur la machine de production, sans la préparation MONAI ; ordre de grandeur, pas une garantie.",
     }

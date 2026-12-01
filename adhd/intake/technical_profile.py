@@ -18,17 +18,13 @@ import numpy as np
 
 def discover_images(root):
     """Parcourir les sous-dossiers sans suivre les liens symboliques."""
+
     def stop_on_error(error):
         raise error
 
-    for directory, folders, filenames in os.walk(
-        root, followlinks=False, onerror=stop_on_error
-    ):
+    for directory, folders, filenames in os.walk(root, followlinks=False, onerror=stop_on_error):
         directory = Path(directory)
-        folders[:] = sorted(
-            name for name in folders
-            if not (directory / name).is_symlink()
-        )
+        folders[:] = sorted(name for name in folders if not (directory / name).is_symlink())
         for filename in sorted(filenames):
             path = directory / filename
             if not path.is_symlink():
@@ -155,9 +151,7 @@ def run(root, report_directory):
         "anatomical_candidates_checked": len(records),
         "rest_skipped": skipped_rest,
         "unknown_type_skipped": unknown_type,
-        "summary_by_site": {
-            site: dict(counts) for site, counts in sorted(totals.items())
-        },
+        "summary_by_site": {site: dict(counts) for site, counts in sorted(totals.items())},
         "records": records,
     }
 

@@ -4,6 +4,7 @@ si elle n'existe pas encore (toujours la même). Aucun secret n'est affiché.
 
     python3 deploy.py cli preflight
 """
+
 import os
 import shutil
 
@@ -14,7 +15,7 @@ def check(name, function):
     try:
         detail = function()
         return {"check": name, "ok": True, "detail": detail}
-    except Exception as error:   # un contrôle qui échoue n'arrête pas les autres
+    except Exception as error:  # un contrôle qui échoue n'arrête pas les autres
         return {"check": name, "ok": False, "detail": type(error).__name__ + " : " + str(error)[:160]}
 
 
@@ -43,20 +44,27 @@ def run():
             value = os.environ.get(name, "")
             assert value.count("/") == 1, name + " absent ou invalide"
         for name in ("KAGGLE_USERNAME", "KAGGLE_KEY"):
-            secret(name)                                   # lu, jamais affiché
+            secret(name)  # lu, jamais affiché
         assert os.environ["KAGGLE_DATASET"].split("/")[0] == secret("KAGGLE_USERNAME"), "dataset d'un autre compte"
         return "réglages et identifiants Kaggle présents (non affichés)"
 
     def kaggle_access():
         import subprocess
+
         os.environ["KAGGLE_USERNAME"] = secret("KAGGLE_USERNAME")
         os.environ["KAGGLE_KEY"] = secret("KAGGLE_KEY")
-        out = subprocess.run(["kaggle", "datasets", "status", os.environ["KAGGLE_DATASET"]],
-                             check=True, capture_output=True, text=True, timeout=60).stdout.strip()
+        out = subprocess.run(
+            ["kaggle", "datasets", "status", os.environ["KAGGLE_DATASET"]],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        ).stdout.strip()
         return "dataset Kaggle joignable : " + out[:40]
 
     def registry():
         from .registry_deployment import client, desired_versions
+
         c = client()
         wanted = desired_versions(c)
         assert wanted["champion"] is not None, "aucune étiquette champion"
@@ -75,6 +83,7 @@ def run():
 
     def database():
         from .service import state
+
         with db() as conn:
             conn.execute("SELECT 1")
         s = state()
@@ -87,13 +96,23 @@ def run():
         return "rapport des tests retrouvé : " + found[0].name
 
     def disk():
-        free = shutil.disk_usage(root()).free / 2 ** 30
+        free = shutil.disk_usage(root()).free / 2**30
         assert free >= 8, f"seulement {free:.1f} Gio libres"
         return f"{free:.0f} Gio libres"
 
-    checks = [check(n, f) for n, f in (
-        ("configuration", config), ("paquet d'entraînement", package), ("revue RGPD", review),
-        ("réglages Kaggle", kaggle_settings), ("accès Kaggle", kaggle_access), ("registre MLflow", registry),
-        ("réserve de patients", reserve), ("base et modèle servi", database),
-        ("tests réservés", holdout_inputs), ("espace disque", disk))]
+    checks = [
+        check(n, f)
+        for n, f in (
+            ("configuration", config),
+            ("paquet d'entraînement", package),
+            ("revue RGPD", review),
+            ("réglages Kaggle", kaggle_settings),
+            ("accès Kaggle", kaggle_access),
+            ("registre MLflow", registry),
+            ("réserve de patients", reserve),
+            ("base et modèle servi", database),
+            ("tests réservés", holdout_inputs),
+            ("espace disque", disk),
+        )
+    ]
     return {"ready": all(c["ok"] for c in checks), "checks": checks}

@@ -10,7 +10,6 @@ from collections import Counter
 import copy
 from datetime import datetime, timezone
 import fcntl
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -27,8 +26,12 @@ import yaml
 
 from adhd.learning import ADHD200Dataset, fingerprint
 from adhd.learning import (
-    make_optimizer, select_precision, train_epoch, evaluate_epoch,
-    save_checkpoint, load_checkpoint,
+    make_optimizer,
+    select_precision,
+    train_epoch,
+    evaluate_epoch,
+    save_checkpoint,
+    load_checkpoint,
 )
 from adhd.learning import create_model, MODEL_CODE_VERSION
 
@@ -40,9 +43,7 @@ def atomic_json(path, value):
         raise RuntimeError("Emplacement de rapport non autorisé.")
     temporary = path.parent / (path.name + "." + uuid.uuid4().hex + ".tmp")
     try:
-        descriptor = os.open(
-            temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
-        )
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
             json.dump(value, stream, ensure_ascii=False, indent=2, allow_nan=False)
             stream.write("\n")
@@ -87,13 +88,15 @@ def restore_rng(state, train_generator, validation_generator, device):
     """Replacer les tirages dans l'état de la dernière époque terminée."""
     random.setstate(state["python"])
     numpy_state = state["numpy"]
-    np.random.set_state((
-        numpy_state["algorithm"],
-        np.asarray(numpy_state["keys"], dtype=np.uint32),
-        numpy_state["position"],
-        numpy_state["has_gauss"],
-        numpy_state["cached_gaussian"],
-    ))
+    np.random.set_state(
+        (
+            numpy_state["algorithm"],
+            np.asarray(numpy_state["keys"], dtype=np.uint32),
+            numpy_state["position"],
+            numpy_state["has_gauss"],
+            numpy_state["cached_gaussian"],
+        )
+    )
     torch.set_rng_state(state["torch"])
     if device.type == "cuda":
         if len(state["cuda"]) != torch.cuda.device_count():
@@ -112,10 +115,7 @@ def seed_worker(worker_id):
 
 def prepare_config(args):
     config = yaml.safe_load(args.config.read_text(encoding="utf-8"))
-    if (
-        config.get("schema_version") != 1
-        or config.get("protocol") != "comparable_training_v1"
-    ):
+    if config.get("schema_version") != 1 or config.get("protocol") != "comparable_training_v1":
         raise RuntimeError("Configuration d'entraînement non reconnue.")
     config = copy.deepcopy(config)
 
@@ -169,8 +169,13 @@ def run(args):
     os.umask(0o077)
     config = prepare_config(args)
     from adhd.utils import read, recipe_hash
+
     compatibility = read(args.package / "dataset_info.json").get("compatibility", {})
-    if not args.inspect and (compatibility.get("compatible") is not True or compatibility.get("recipe_hash") != recipe_hash() or compatibility.get("data_code_sha256") != fingerprint(Path(__file__).with_name("data.py"))):
+    if not args.inspect and (
+        compatibility.get("compatible") is not True
+        or compatibility.get("recipe_hash") != recipe_hash()
+        or compatibility.get("data_code_sha256") != fingerprint(Path(__file__).with_name("data.py"))
+    ):
         raise RuntimeError("Contrat de préparation non vérifié pour cet environnement")
     train_data = ADHD200Dataset(args.package, "train")
     validation_data = ADHD200Dataset(args.package, "validation")
@@ -178,15 +183,10 @@ def run(args):
     classes = Counter(int(row["target"]) for row in train_data.rows)
     if classes[0] == 0 or classes[1] == 0:
         raise RuntimeError("Deux classes sont nécessaires à l'entraînement.")
-    validation_classes = Counter(
-        int(row["target"]) for row in validation_data.rows
-    )
+    validation_classes = Counter(int(row["target"]) for row in validation_data.rows)
     if validation_classes[0] == 0 or validation_classes[1] == 0:
         raise RuntimeError("Deux classes sont nécessaires à la validation.")
-    if (
-        {row["image_id"] for row in train_data.rows}
-        & {row["image_id"] for row in validation_data.rows}
-    ):
+    if {row["image_id"] for row in train_data.rows} & {row["image_id"] for row in validation_data.rows}:
         raise RuntimeError("Une image figure dans les deux groupes.")
 
     weight = classes[0] / classes[1]
@@ -212,9 +212,7 @@ def run(args):
     # Définir ce réglage avant le démarrage des calculs CUDA.
     os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
     if not torch.cuda.is_available():
-        raise RuntimeError(
-            "GPU CUDA absent. Les entraînements réels doivent être lancés sur Kaggle."
-        )
+        raise RuntimeError("GPU CUDA absent. Les entraînements réels doivent être lancés sur Kaggle.")
     device = torch.device("cuda:0")
     precision = select_precision(device, config["training"]["mixed_precision"])
     seed = config["seed"]
@@ -244,12 +242,8 @@ def run(args):
         threshold_mode=scheduler_config["threshold_mode"],
         min_lr=scheduler_config["min_learning_rate"],
     )
-    scaler = torch.amp.GradScaler(
-        "cuda", enabled=(precision == torch.float16)
-    )
-    criterion = nn.BCEWithLogitsLoss(
-        pos_weight=torch.tensor(weight, device=device), reduction="sum"
-    )
+    scaler = torch.amp.GradScaler("cuda", enabled=(precision == torch.float16))
+    criterion = nn.BCEWithLogitsLoss(pos_weight=torch.tensor(weight, device=device), reduction="sum")
 
     train_generator = torch.Generator().manual_seed(seed)
     validation_generator = torch.Generator().manual_seed(seed + 1)
@@ -261,13 +255,8 @@ def run(args):
         "persistent_workers": False,
         "drop_last": False,
     }
-    train_loader = DataLoader(
-        train_data, shuffle=True, generator=train_generator, **loader_settings
-    )
-    validation_loader = DataLoader(
-        validation_data, shuffle=False,
-        generator=validation_generator, **loader_settings
-    )
+    train_loader = DataLoader(train_data, shuffle=True, generator=train_generator, **loader_settings)
+    validation_loader = DataLoader(validation_data, shuffle=False, generator=validation_generator, **loader_settings)
 
     folder = Path(__file__).parent
     profile = {
@@ -276,10 +265,7 @@ def run(args):
         "model_code_version": MODEL_CODE_VERSION,
         "dataset_csv_sha256": fingerprint(args.package / "dataset.csv"),
         "dataset_info_sha256": fingerprint(args.package / "dataset_info.json"),
-        "code_sha256": {
-            name: fingerprint(folder / name)
-            for name in ("learning.py", "train.py", "data.py", "cli.py")
-        },
+        "code_sha256": {name: fingerprint(folder / name) for name in ("learning.py", "train.py", "data.py", "cli.py")},
         "environment": {
             "torch": str(torch.__version__),
             "numpy": str(np.__version__),
@@ -298,17 +284,11 @@ def run(args):
     if args.resume is not None:
         loaded = load_checkpoint(args.resume)
         if loaded.get("kind") != "training_resume" or loaded.get("profile") != profile:
-            raise RuntimeError(
-                "Reprise refusée : données, configuration, code ou environnement différents."
-            )
+            raise RuntimeError("Reprise refusée : données, configuration, code ou environnement différents.")
         output = args.resume.resolve().parent
     else:
         args.output_root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        name = (
-            args.model + "_"
-            + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-            + "_" + uuid.uuid4().hex[:8]
-        )
+        name = args.model + "_" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "_" + uuid.uuid4().hex[:8]
         output = args.output_root / name
         output.mkdir(mode=0o700)
 
@@ -340,16 +320,17 @@ def run(args):
             finished = loaded["finished"]
 
             # Restaurer les tirages après toutes les constructions d'objets.
-            restore_rng(
-                loaded["rng"], train_generator, validation_generator, device
-            )
+            restore_rng(loaded["rng"], train_generator, validation_generator, device)
             print(f"Reprise après l'époque {loaded['epoch']}.", flush=True)
 
-        atomic_json(output / "run_info.json", {
-            "profile": profile,
-            "train_positive_weight": weight,
-            "parameters": sum(p.numel() for p in model.parameters()),
-        })
+        atomic_json(
+            output / "run_info.json",
+            {
+                "profile": profile,
+                "train_positive_weight": weight,
+                "parameters": sum(p.numel() for p in model.parameters()),
+            },
+        )
 
         current_epoch = start_epoch
         try:
@@ -362,20 +343,27 @@ def run(args):
                     rate_used = optimizer.param_groups[0]["lr"]
 
                     print(
-                        f"Époque {epoch}/{config['training']['max_epochs']}"
-                        f" | {args.model} | taux {rate_used:.6g}",
+                        f"Époque {epoch}/{config['training']['max_epochs']} | {args.model} | taux {rate_used:.6g}",
                         flush=True,
                     )
                     with warnings.catch_warnings(record=True) as recorded:
                         warnings.simplefilter("always")
                         training_result = train_epoch(
-                            model, train_loader, optimizer, criterion, device, scaler,
+                            model,
+                            train_loader,
+                            optimizer,
+                            criterion,
+                            device,
+                            scaler,
                             accumulation_steps=config["training"]["accumulation_steps"],
                             clip_norm=config["training"]["gradient_clip_norm"],
                             precision=precision,
                         )
                         validation_result = evaluate_epoch(
-                            model, validation_loader, criterion, device,
+                            model,
+                            validation_loader,
+                            criterion,
+                            device,
                             threshold=config["evaluation"]["threshold"],
                             precision=precision,
                         )
@@ -390,78 +378,73 @@ def run(args):
                             "epoch": epoch,
                             "score": float(score),
                             "model_state": {
-                                name: value.detach().cpu().clone()
-                                for name, value in model.state_dict().items()
+                                name: value.detach().cpu().clone() for name, value in model.state_dict().items()
                             },
                             "validation": validation_result,
                         }
 
-                    stopping = advance_stopping(
-                        stopping, score, config["early_stopping"]["min_delta"]
-                    )
+                    stopping = advance_stopping(stopping, score, config["early_stopping"]["min_delta"])
                     scheduler.step(score)
-                    finished = (
-                        epoch == config["training"]["max_epochs"]
-                        or (
-                            epoch >= config["early_stopping"]["min_epochs"]
-                            and stopping["bad_epochs"] >= config["early_stopping"]["patience"]
-                        )
+                    finished = epoch == config["training"]["max_epochs"] or (
+                        epoch >= config["early_stopping"]["min_epochs"]
+                        and stopping["bad_epochs"] >= config["early_stopping"]["patience"]
                     )
 
                     torch.cuda.synchronize()
-                    history.append({
-                        "epoch": epoch,
-                        "train": training_result,
-                        "validation_loss": validation_result["loss"],
-                        "validation_metrics": validation_result["metrics"],
-                        "learning_rate_used": rate_used,
-                        "learning_rate_next": optimizer.param_groups[0]["lr"],
-                        "duration_seconds": time.monotonic() - started,
-                        "peak_gpu_allocated_mib": (
-                            torch.cuda.max_memory_allocated(device) / 1024**2
-                        ),
-                        "peak_gpu_reserved_mib": (
-                            torch.cuda.max_memory_reserved(device) / 1024**2
-                        ),
-                        "warnings": sorted(set(str(item.message) for item in recorded)),
-                    })
+                    history.append(
+                        {
+                            "epoch": epoch,
+                            "train": training_result,
+                            "validation_loss": validation_result["loss"],
+                            "validation_metrics": validation_result["metrics"],
+                            "learning_rate_used": rate_used,
+                            "learning_rate_next": optimizer.param_groups[0]["lr"],
+                            "duration_seconds": time.monotonic() - started,
+                            "peak_gpu_allocated_mib": (torch.cuda.max_memory_allocated(device) / 1024**2),
+                            "peak_gpu_reserved_mib": (torch.cuda.max_memory_reserved(device) / 1024**2),
+                            "warnings": sorted(set(str(item.message) for item in recorded)),
+                        }
+                    )
 
                     # Cette sauvegarde contient aussi la meilleure version :
                     # elle suffit à reconstruire les rapports après une interruption.
-                    save_checkpoint(output / "last.pt", {
-                        "schema_version": 1,
-                        "kind": "training_resume",
-                        "profile": profile,
-                        "epoch": epoch,
-                        "finished": finished,
-                        "model_state": model.state_dict(),
-                        "optimizer_state": optimizer.state_dict(),
-                        "scheduler_state": scheduler.state_dict(),
-                        "scaler_state": scaler.state_dict(),
-                        "rng": capture_rng(train_generator, validation_generator, device),
-                        "history": history,
-                        "stopping": stopping,
-                        "best": best,
-                    })
-                    atomic_json(output / "history.json", history)
-                    save_checkpoint(output / "best.pt", {
-                        "schema_version": 1,
-                        "kind": "inference_model",
-                        "model_name": args.model,
-                        "model_parameters": config["models"][args.model],
-                        "model_code_version": MODEL_CODE_VERSION,
-                        "model_state": best["model_state"],
-                        "epoch": best["epoch"],
-                        "validation_roc_auc": best["score"],
-                        "threshold": config["evaluation"]["threshold"],
-                        "profile": profile,
-                    })
-                    atomic_json(
-                        output / "best_validation.json", best["validation"]
+                    save_checkpoint(
+                        output / "last.pt",
+                        {
+                            "schema_version": 1,
+                            "kind": "training_resume",
+                            "profile": profile,
+                            "epoch": epoch,
+                            "finished": finished,
+                            "model_state": model.state_dict(),
+                            "optimizer_state": optimizer.state_dict(),
+                            "scheduler_state": scheduler.state_dict(),
+                            "scaler_state": scaler.state_dict(),
+                            "rng": capture_rng(train_generator, validation_generator, device),
+                            "history": history,
+                            "stopping": stopping,
+                            "best": best,
+                        },
                     )
+                    atomic_json(output / "history.json", history)
+                    save_checkpoint(
+                        output / "best.pt",
+                        {
+                            "schema_version": 1,
+                            "kind": "inference_model",
+                            "model_name": args.model,
+                            "model_parameters": config["models"][args.model],
+                            "model_code_version": MODEL_CODE_VERSION,
+                            "model_state": best["model_state"],
+                            "epoch": best["epoch"],
+                            "validation_roc_auc": best["score"],
+                            "threshold": config["evaluation"]["threshold"],
+                            "profile": profile,
+                        },
+                    )
+                    atomic_json(output / "best_validation.json", best["validation"])
                     print(
-                        f"  ROC-AUC validation : {score:.4f}"
-                        f" | meilleure : {best['score']:.4f}",
+                        f"  ROC-AUC validation : {score:.4f} | meilleure : {best['score']:.4f}",
                         flush=True,
                     )
                     if finished:
@@ -474,39 +457,49 @@ def run(args):
             # s'était interrompue juste après l'écriture de last.pt.
             atomic_json(output / "history.json", history)
             atomic_json(output / "best_validation.json", best["validation"])
-            save_checkpoint(output / "best.pt", {
-                "schema_version": 1,
-                "kind": "inference_model",
-                "model_name": args.model,
-                "model_parameters": config["models"][args.model],
-                "model_code_version": MODEL_CODE_VERSION,
-                "model_state": best["model_state"],
-                "epoch": best["epoch"],
-                "validation_roc_auc": best["score"],
-                "threshold": config["evaluation"]["threshold"],
-                "profile": profile,
-            })
-            atomic_json(output / "summary.json", {
-                "status": "completed",
-                "model": args.model,
-                "completed_epochs": len(history),
-                "best_epoch": best["epoch"],
-                "best_validation_roc_auc": best["score"],
-                "early_stopped": len(history) < config["training"]["max_epochs"],
-                "test_data_used": False,
-                "remote_mlflow_logging_implemented": True,
-            })
+            save_checkpoint(
+                output / "best.pt",
+                {
+                    "schema_version": 1,
+                    "kind": "inference_model",
+                    "model_name": args.model,
+                    "model_parameters": config["models"][args.model],
+                    "model_code_version": MODEL_CODE_VERSION,
+                    "model_state": best["model_state"],
+                    "epoch": best["epoch"],
+                    "validation_roc_auc": best["score"],
+                    "threshold": config["evaluation"]["threshold"],
+                    "profile": profile,
+                },
+            )
+            atomic_json(
+                output / "summary.json",
+                {
+                    "status": "completed",
+                    "model": args.model,
+                    "completed_epochs": len(history),
+                    "best_epoch": best["epoch"],
+                    "best_validation_roc_auc": best["score"],
+                    "early_stopped": len(history) < config["training"]["max_epochs"],
+                    "test_data_used": False,
+                    "remote_mlflow_logging_implemented": True,
+                },
+            )
 
         except (Exception, KeyboardInterrupt) as error:
-            atomic_json(output / "interruption.json", {
-                "epoch_in_progress": current_epoch,
-                "error_type": type(error).__name__,
-                "message": str(error),
-                "resume_file": "last.pt" if (output / "last.pt").is_file() else None,
-            })
+            atomic_json(
+                output / "interruption.json",
+                {
+                    "epoch_in_progress": current_epoch,
+                    "error_type": type(error).__name__,
+                    "message": str(error),
+                    "resume_file": "last.pt" if (output / "last.pt").is_file() else None,
+                },
+            )
             raise
 
     from adhd.cli import publish
+
     publish(output, args.package)
     print(f"ENTRAÎNEMENT TERMINÉ : {output}")
     print(f"Meilleure époque : {best['epoch']} ; ROC-AUC : {best['score']:.4f}")
@@ -516,9 +509,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--package", type=Path, required=True)
     parser.add_argument("--config", type=Path, required=True)
-    parser.add_argument(
-        "--model", choices=("simplecnn3d", "resnet3d"), default="simplecnn3d"
-    )
+    parser.add_argument("--model", choices=("simplecnn3d", "resnet3d"), default="simplecnn3d")
     parser.add_argument("--output-root", type=Path)
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--learning-rate", type=float)

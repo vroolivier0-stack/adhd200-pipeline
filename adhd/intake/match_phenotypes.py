@@ -15,17 +15,17 @@ import re
 import uuid
 
 from adhd.identity import (
-    SITE_CODES, load_key, normalize_identifier, pseudonymize,
+    SITE_CODES,
+    load_key,
+    normalize_identifier,
+    pseudonymize,
 )
 from adhd.intake.validate_dataset import fingerprint, save_json
 
 
 # Source : clé officielle des informations patients ADHD-200.
 DX_TARGETS = {"0": 0, "1": 1, "2": 1, "3": 1}
-DX_SOURCE = (
-    "https://fcon_1000.projects.nitrc.org/indi/adhd200/general/"
-    "ADHD-200_PhenotypicKey.pdf"
-)
+DX_SOURCE = "https://fcon_1000.projects.nitrc.org/indi/adhd200/general/ADHD-200_PhenotypicKey.pdf"
 
 
 def load_phenotypes(path):
@@ -50,10 +50,12 @@ def load_phenotypes(path):
                 if site not in SITE_CODES.values():
                     raise ValueError("Centre non reconnu.")
             except (ValueError, TypeError):
-                issues.append({
-                    "line_number": number,
-                    "reason": "identifiant_ou_centre_invalide",
-                })
+                issues.append(
+                    {
+                        "line_number": number,
+                        "reason": "identifiant_ou_centre_invalide",
+                    }
+                )
                 continue
 
             identity = (site, patient)
@@ -61,10 +63,12 @@ def load_phenotypes(path):
             if identity in index or identity in duplicates:
                 index.pop(identity, None)
                 duplicates.add(identity)
-                issues.append({
-                    "line_number": number,
-                    "reason": "identifiant_patient_duplique",
-                })
+                issues.append(
+                    {
+                        "line_number": number,
+                        "reason": "identifiant_patient_duplique",
+                    }
+                )
                 continue
 
             index[identity] = row
@@ -74,10 +78,7 @@ def load_phenotypes(path):
 
 def run(validation_file, phenotype_file, key_file, report_dir, quarantine_dir):
     validation = json.loads(validation_file.read_text(encoding="utf-8"))
-    if (
-        validation.get("schema_version") != 1
-        or validation.get("validation_version") != "validation_v1"
-    ):
+    if validation.get("schema_version") != 1 or validation.get("validation_version") != "validation_v1":
         raise RuntimeError("Format de liste de validation non pris en charge.")
 
     records = validation["accepted_records"]
@@ -131,30 +132,31 @@ def run(validation_file, phenotype_file, key_file, report_dir, quarantine_dir):
                 reasons.append("ligne_patient_absente_ou_ambigue")
 
         if reasons:
-            rejected.append({
-                "source_relative_path": str(relative),
-                "source_sha256": record["source_sha256"],
-                "reasons": reasons,
-            })
+            rejected.append(
+                {
+                    "source_relative_path": str(relative),
+                    "source_sha256": record["source_sha256"],
+                    "reasons": reasons,
+                }
+            )
             continue
 
         diagnosis = (row.get("DX") or "").strip().lower()
         if diagnosis not in DX_TARGETS and diagnosis not in {"", "pending"}:
-            rejected.append({
-                "source_relative_path": str(relative),
-                "source_sha256": record["source_sha256"],
-                "reasons": ["code_diagnostic_non_reconnu"],
-            })
+            rejected.append(
+                {
+                    "source_relative_path": str(relative),
+                    "source_sha256": record["source_sha256"],
+                    "reasons": ["code_diagnostic_non_reconnu"],
+                }
+            )
             continue
 
         pseudo_id = pseudonymize(site_code, patient, key)
         identity = (site_code, patient)
 
         # Une collision ne doit jamais associer deux patients différents.
-        if (
-            pseudo_id in pseudo_identities
-            and pseudo_identities[pseudo_id] != identity
-        ):
+        if pseudo_id in pseudo_identities and pseudo_identities[pseudo_id] != identity:
             raise RuntimeError("Collision entre deux codes patients protégés.")
         pseudo_identities[pseudo_id] = identity
         images_per_patient[pseudo_id] += 1
@@ -188,36 +190,42 @@ def run(validation_file, phenotype_file, key_file, report_dir, quarantine_dir):
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
 
     quarantine_path = quarantine_dir / f"matching_quarantine_{run_id}.json"
-    save_json(quarantine_path, {
-        "schema_version": 1,
-        "run_id": run_id,
-        "rejected_images": rejected,
-        "phenotype_row_issues": phenotype_issues,
-    })
+    save_json(
+        quarantine_path,
+        {
+            "schema_version": 1,
+            "run_id": run_id,
+            "rejected_images": rejected,
+            "phenotype_row_issues": phenotype_issues,
+        },
+    )
 
     destination = report_dir / f"matching_{run_id}.json"
-    save_json(destination, {
-        "schema_version": 1,
-        "matching_version": "matching_v1",
-        "run_id": run_id,
-        "recorded_at": started.isoformat(),
-        "source_validation_run_id": validation["run_id"],
-        "validation_manifest_sha256": fingerprint(validation_file),
-        "phenotype_file_sha256": fingerprint(phenotype_file),
-        "pseudonymization_key_reference": key_reference,
-        "diagnosis_code_source": DX_SOURCE,
-        "quarantine_manifest": quarantine_path.name,
-        "summary": {
-            "input_images": len(records),
-            "labeled_images": len(labeled),
-            "unlabeled_images": len(unlabeled),
-            "rejected_images": len(rejected),
-            "distinct_matched_patients": len(pseudo_identities),
-            "phenotype_row_issues": len(phenotype_issues),
+    save_json(
+        destination,
+        {
+            "schema_version": 1,
+            "matching_version": "matching_v1",
+            "run_id": run_id,
+            "recorded_at": started.isoformat(),
+            "source_validation_run_id": validation["run_id"],
+            "validation_manifest_sha256": fingerprint(validation_file),
+            "phenotype_file_sha256": fingerprint(phenotype_file),
+            "pseudonymization_key_reference": key_reference,
+            "diagnosis_code_source": DX_SOURCE,
+            "quarantine_manifest": quarantine_path.name,
+            "summary": {
+                "input_images": len(records),
+                "labeled_images": len(labeled),
+                "unlabeled_images": len(unlabeled),
+                "rejected_images": len(rejected),
+                "distinct_matched_patients": len(pseudo_identities),
+                "phenotype_row_issues": len(phenotype_issues),
+            },
+            "labeled_records": labeled,
+            "unlabeled_records": unlabeled,
         },
-        "labeled_records": labeled,
-        "unlabeled_records": unlabeled,
-    })
+    )
 
     print("RAPPROCHEMENT ET PSEUDONYMISATION TERMINÉS")
     print(f"Images reçues : {len(records)}")
@@ -226,9 +234,7 @@ def run(validation_file, phenotype_file, key_file, report_dir, quarantine_dir):
     print(f"Images rejetées au rapprochement : {len(rejected)}")
     print(f"Lignes patients présentant un problème : {len(phenotype_issues)}")
     print(f"Patients distincts associés : {len(pseudo_identities)}")
-    print("Patients avec plusieurs images :", sum(
-        count > 1 for count in images_per_patient.values()
-    ))
+    print("Patients avec plusieurs images :", sum(count > 1 for count in images_per_patient.values()))
 
     print("\nRÉPARTITION PAR CENTRE")
     for site, counts in sorted(distribution.items()):
@@ -249,8 +255,11 @@ def main():
     parser.add_argument("--quarantine-dir", type=Path, required=True)
     args = parser.parse_args()
     run(
-        args.validation_file, args.phenotype_file, args.key_file,
-        args.report_dir, args.quarantine_dir,
+        args.validation_file,
+        args.phenotype_file,
+        args.key_file,
+        args.report_dir,
+        args.quarantine_dir,
     )
 
 

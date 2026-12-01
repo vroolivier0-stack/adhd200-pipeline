@@ -3,6 +3,7 @@
 Ces fonctions décident ; elles n'agissent pas. Elles sont testées seules
 (tests/test_automation.py) et réutilisées par l'API, l'automatisation et Kaggle.
 """
+
 import hashlib
 import math
 
@@ -18,12 +19,10 @@ def validate_candidate(metrics, policy):
             raise ValueError("Mesure de validation absente ou invalide")
         if not math.isfinite(value) or not 0 <= value <= 1:
             raise ValueError("Mesure de validation non finie ou hors limites")
-    if (metrics["roc_auc"] < policy["minimum_auc"]
-        or metrics["balanced_accuracy"] < policy["minimum_balanced_accuracy"]):
+    if metrics["roc_auc"] < policy["minimum_auc"] or metrics["balanced_accuracy"] < policy["minimum_balanced_accuracy"]:
         raise ValueError("Validation insuffisante")
     confusion = metrics.get("confusion", {})
-    keys = ("true_negatives", "false_positives",
-            "false_negatives", "true_positives")
+    keys = ("true_negatives", "false_positives", "false_negatives", "true_positives")
     counts = [confusion.get(key) for key in keys]
     if any(type(value) is not int or value < 0 for value in counts):
         raise ValueError("Matrice de confusion invalide")
@@ -51,9 +50,9 @@ def choose_version(candidates, policy):
         eligible.append(candidate)
     if not eligible:
         return None
-    return max(eligible, key=lambda c: (c["validation"]["roc_auc"],
-                                        c["validation"]["balanced_accuracy"],
-                                        -int(c["version"])))
+    return max(
+        eligible, key=lambda c: (c["validation"]["roc_auc"], c["validation"]["balanced_accuracy"], -int(c["version"]))
+    )
 
 
 def alias_for_new_version(aliases):
@@ -72,11 +71,9 @@ def training_decision(history, identifier, now, policy):
     requested = [h for h in history if h.get("stage") == "requested"]
     if any(h.get("identifier") == identifier for h in requested):
         return "already_requested"
-    finished = {h.get("identifier") for h in history
-                if h.get("stage") in ("completed", "timeout", "failed")}
+    finished = {h.get("identifier") for h in history if h.get("stage") in ("completed", "timeout", "failed")}
     timeout = policy["training_timeout_hours"] * 3600
-    if any(h.get("identifier") not in finished and now - h["at"] < timeout
-           for h in requested):
+    if any(h.get("identifier") not in finished and now - h["at"] < timeout for h in requested):
         return "training_in_progress"
     recent = [h for h in requested if now - h["at"] < 7 * 86400]
     if len(recent) >= policy["maximum_trainings_per_week"]:
@@ -89,8 +86,11 @@ def retraining_due(new_subjects, last_requested_subjects, policy, problem=False)
     - de nouvelles données : 20 nouveaux patients diagnostiqués depuis la dernière demande ;
     - une dérive ou une baisse de performance détectée : le seuil descend à 10, pour réagir plus tôt.
     Jamais sans nouveaux patients diagnostiqués : on ne réentraîne pas sur les mêmes données."""
-    minimum = (policy.get("minimum_new_training_subjects_on_alert", policy["minimum_new_training_subjects"])
-               if problem else policy["minimum_new_training_subjects"])
+    minimum = (
+        policy.get("minimum_new_training_subjects_on_alert", policy["minimum_new_training_subjects"])
+        if problem
+        else policy["minimum_new_training_subjects"]
+    )
     return new_subjects - last_requested_subjects >= minimum
 
 
@@ -108,8 +108,11 @@ def select_reserve(records, size):
     if not pool or size > len(pool):
         raise ValueError("Réserve impossible : test interne insuffisant")
     adhd = round(size * len(groups[1]) / len(pool))
-    order = lambda r: hashlib.sha256((RESERVE_SEED + r["pseudo_id"]).encode()).hexdigest()
-    chosen = sorted(groups[0], key=order)[:size - adhd] + sorted(groups[1], key=order)[:adhd]
+
+    def order(r):
+        return hashlib.sha256((RESERVE_SEED + r["pseudo_id"]).encode()).hexdigest()
+
+    chosen = sorted(groups[0], key=order)[: size - adhd] + sorted(groups[1], key=order)[:adhd]
     return sorted(chosen, key=order)
 
 
@@ -132,8 +135,7 @@ def compare_packages(base_rows, base_info, new_rows, new_info):
         problems.append("hopital_non_autorise")
     if new_info.get("preprocessing") != base_info.get("preprocessing"):
         problems.append("recette_differente")
-    if (new_info.get("compatibility", {}).get("recipe_hash")
-            != base_info.get("compatibility", {}).get("recipe_hash")):
+    if new_info.get("compatibility", {}).get("recipe_hash") != base_info.get("compatibility", {}).get("recipe_hash"):
         problems.append("contrat_de_preparation_different")
     if new_info.get("contains_test_data") is not False:
         problems.append("donnees_de_test")
@@ -142,8 +144,7 @@ def compare_packages(base_rows, base_info, new_rows, new_info):
 
 def training_progress(history, latest_registry_version, now, policy):
     """Repérer les entraînements terminés (nouvelle version au registre) ou trop longs."""
-    finished = {h.get("identifier") for h in history
-                if h.get("stage") in ("completed", "timeout", "failed")}
+    finished = {h.get("identifier") for h in history if h.get("stage") in ("completed", "timeout", "failed")}
     updates = []
     for h in history:
         if h.get("stage") != "requested" or h.get("identifier") in finished:
@@ -158,12 +159,16 @@ def training_progress(history, latest_registry_version, now, policy):
 def latency_summary(durations, images_per_call):
     """Temps par image (médiane et 95e centile) à partir des durées d'appels mesurées."""
     import numpy as np
+
     if not durations or images_per_call < 1:
         raise ValueError("Mesures absentes")
     per_image = np.asarray(durations, dtype=float) / images_per_call
-    return {"calls": len(durations), "images_per_call": images_per_call,
-            "median_seconds_per_image": float(np.median(per_image)),
-            "p95_seconds_per_image": float(np.percentile(per_image, 95))}
+    return {
+        "calls": len(durations),
+        "images_per_call": images_per_call,
+        "median_seconds_per_image": float(np.median(per_image)),
+        "p95_seconds_per_image": float(np.percentile(per_image, 95)),
+    }
 
 
 def benchmark_needed(latest, champion):
@@ -173,9 +178,11 @@ def benchmark_needed(latest, champion):
 
 # ---------- Stratégies de déploiement : canary (sécurité) puis A/B testing (qualité) ----------
 
+
 def roc_auc(targets, scores):
     """ROC-AUC (probabilité qu'un patient ADHD ait un score plus haut qu'un témoin)."""
     import numpy as np
+
     t = np.asarray(targets)
     s = np.asarray(scores, dtype=float)
     pos, neg = s[t == 1], s[t == 0]
@@ -189,6 +196,7 @@ def roc_auc(targets, scores):
 def canary_safety(calls, policy):
     """Canary : le nouveau modèle casse-t-il quelque chose ? (erreurs, lenteur)"""
     import numpy as np
+
     images = sum(int(c.get("images", 1)) for c in calls)
     result = {"images": images, "calls": len(calls)}
     if not calls or images < policy["minimum_canary_images"]:
@@ -205,13 +213,20 @@ def ab_quality(arms, policy):
     arms : {'champion': [(cible, score), ...], 'challenger': [...]}, chaque patient ne voit qu'une version.
     """
     counts = {arm: {str(c): sum(1 for t, _ in rows if t == c) for c in (0, 1)} for arm, rows in arms.items()}
-    if any(counts[arm][c] < policy["ab_minimum_labeled_each_class"]
-           for arm in ("champion", "challenger") for c in ("0", "1")):
+    if any(
+        counts[arm][c] < policy["ab_minimum_labeled_each_class"]
+        for arm in ("champion", "challenger")
+        for c in ("0", "1")
+    ):
         return {"status": "wait", "counts": counts}
     auc = {arm: roc_auc([t for t, _ in rows], [s for _, s in rows]) for arm, rows in arms.items()}
-    return {"status": "measured", "counts": counts, "champion_auc": auc["champion"],
-            "challenger_auc": auc["challenger"],
-            "winner": "challenger" if auc["challenger"] >= auc["champion"] else "champion"}
+    return {
+        "status": "measured",
+        "counts": counts,
+        "champion_auc": auc["champion"],
+        "challenger_auc": auc["challenger"],
+        "winner": "challenger" if auc["challenger"] >= auc["champion"] else "champion",
+    }
 
 
 def strategy_action(phase, safety, quality, elapsed_hours, validation, policy):
@@ -238,24 +253,34 @@ def strategy_action(phase, safety, quality, elapsed_hours, validation, policy):
 def canary_should_start(state):
     """Démarrer un canary : un challenger choisi par la règle, jamais encore décidé, rien en cours."""
     candidate = state.get("catalog_challenger")
-    return bool(candidate and not state.get("challenger") and state.get("catalog_challenger_selected")
-                and candidate not in state.get("decided", []) and candidate != state.get("champion"))
+    return bool(
+        candidate
+        and not state.get("challenger")
+        and state.get("catalog_challenger_selected")
+        and candidate not in state.get("decided", [])
+        and candidate != state.get("champion")
+    )
 
 
 # ---------- FinOps : piloter les coûts avant de dépenser ----------
 
+
 def training_spend(history, now, rates):
     """GPU consommé cette semaine et dépense du mois (équivalent cloud), d'après les entraînements envoyés."""
     from datetime import datetime, timezone
+
     sent = [h for h in history if h.get("stage") == "submitted"]
     per = float(rates["gpu_hours_per_training"])
     month = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m")
     week_hours = per * sum(1 for h in sent if now - h["at"] < 7 * 86400)
     month_count = sum(1 for h in sent if datetime.fromtimestamp(h["at"], timezone.utc).strftime("%Y-%m") == month)
-    return {"trainings_sent": len(sent), "gpu_hours_week": week_hours,
-            "gpu_quota_hours_week": float(rates["kaggle_gpu_quota_hours_per_week"]),
-            "month_eur": round(month_count * per * rates["cloud_gpu_eur_per_hour"], 2),
-            "monthly_budget_eur": float(rates["monthly_budget_eur"])}
+    return {
+        "trainings_sent": len(sent),
+        "gpu_hours_week": week_hours,
+        "gpu_quota_hours_week": float(rates["kaggle_gpu_quota_hours_per_week"]),
+        "month_eur": round(month_count * per * rates["cloud_gpu_eur_per_hour"], 2),
+        "monthly_budget_eur": float(rates["monthly_budget_eur"]),
+    }
 
 
 def budget_decision(spend, rates):
@@ -270,21 +295,32 @@ def budget_decision(spend, rates):
 
 # ---------- Explicabilité et risques ----------
 
+
 def bias_check(groups, policy):
     """Biais : repérer les hôpitaux où le modèle se trompe nettement plus (tests réservés).
 
     groups : {'test_internal': grouped_metrics, ...}. Retourne les constats (vide = rien à signaler).
     """
     findings = []
-    checks = (("specificity", "control_count", policy["bias_minimum_specificity"]),
-              ("sensitivity", "adhd_count", policy["bias_minimum_sensitivity"]))
+    checks = (
+        ("specificity", "control_count", policy["bias_minimum_specificity"]),
+        ("sensitivity", "adhd_count", policy["bias_minimum_sensitivity"]),
+    )
     for group, metrics in groups.items():
         for site, values in metrics.get("by_site", {}).items():
             for name, count, minimum in checks:
                 value = values.get(name)
                 if values.get(count, 0) >= policy["bias_minimum_patients"] and value is not None and value < minimum:
-                    findings.append({"group": group, "site": site, "measure": name, "value": round(value, 3),
-                                     "minimum": minimum, "patients": values[count]})
+                    findings.append(
+                        {
+                            "group": group,
+                            "site": site,
+                            "measure": name,
+                            "value": round(value, 3),
+                            "minimum": minimum,
+                            "patients": values[count],
+                        }
+                    )
     return findings
 
 
@@ -292,6 +328,7 @@ def out_of_distribution(features, reference, threshold):
     """Équivalent des « hallucinations » pour ce modèle : il donne toujours un score, même pour
     une image très différente de l'entraînement. On marque alors la réponse comme hors distribution."""
     import numpy as np
+
     values = np.asarray([float(features[k]) for k in reference["keys"]])
     z = np.abs(values - np.asarray(reference["mean"])) / np.maximum(np.asarray(reference["std"]), 1e-4)
     return bool(np.any(z > threshold)), float(z.max())

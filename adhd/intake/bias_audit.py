@@ -62,10 +62,7 @@ def summarize_group(records):
 
 def run(matching_file, output_directory):
     source = json.loads(matching_file.read_text(encoding="utf-8"))
-    if (
-        source.get("schema_version") != 1
-        or source.get("matching_version") != "matching_v1"
-    ):
+    if source.get("schema_version") != 1 or source.get("matching_version") != "matching_v1":
         raise RuntimeError("Format du rapport de rapprochement non reconnu.")
 
     labeled = source["labeled_records"]
@@ -84,8 +81,10 @@ def run(matching_file, output_directory):
         previous = patients.get(pseudo)
         if previous is not None:
             fields = (
-                "site", "target_binary",
-                "age_source_value", "gender_source_code",
+                "site",
+                "target_binary",
+                "age_source_value",
+                "gender_source_code",
             )
             if any(previous.get(field) != record.get(field) for field in fields):
                 raise RuntimeError("Informations contradictoires pour un patient.")
@@ -103,18 +102,13 @@ def run(matching_file, output_directory):
     for record in unlabeled:
         content_patients[record["source_sha256"]].add(record["pseudo_id"])
 
-    identical_content_groups = [
-        group for group in content_patients.values() if len(group) > 1
-    ]
+    identical_content_groups = [group for group in content_patients.values() if len(group) > 1]
 
     by_site = defaultdict(list)
     for record in patients.values():
         by_site[record["site"]].append(record)
 
-    summaries = {
-        site: summarize_group(records)
-        for site, records in sorted(by_site.items())
-    }
+    summaries = {site: summarize_group(records) for site, records in sorted(by_site.items())}
 
     observations = []
     for site, summary in summaries.items():
@@ -122,20 +116,24 @@ def run(matching_file, output_directory):
         adhd = summary["adhd_count"]
 
         if controls == 0 or adhd == 0:
-            observations.append({
-                "site": site,
-                "type": "single_class_site",
-                "explanation": "Un seul groupe est présent dans ce centre.",
-            })
+            observations.append(
+                {
+                    "site": site,
+                    "type": "single_class_site",
+                    "explanation": "Un seul groupe est présent dans ce centre.",
+                }
+            )
         elif min(controls, adhd) / summary["patients"] < 0.10:
-            observations.append({
-                "site": site,
-                "type": "minority_below_10_percent",
-                "explanation": (
-                    "Le groupe minoritaire représente moins de 10 % du centre. "
-                    "Ce seuil est un repère descriptif, pas une règle médicale."
-                ),
-            })
+            observations.append(
+                {
+                    "site": site,
+                    "type": "minority_below_10_percent",
+                    "explanation": (
+                        "Le groupe minoritaire représente moins de 10 % du centre. "
+                        "Ce seuil est un repère descriptif, pas une règle médicale."
+                    ),
+                }
+            )
 
     global_summary = summarize_group(list(patients.values()))
     recorded = datetime.now(timezone.utc)
@@ -151,21 +149,18 @@ def run(matching_file, output_directory):
         "labeled_image_count": len(labeled),
         "distinct_labeled_patients": len(patients),
         "distinct_unlabeled_patients": len(unlabeled_ids),
-        "patients_with_multiple_labeled_images": sum(
-            count > 1 for count in image_counts.values()
-        ),
+        "patients_with_multiple_labeled_images": sum(count > 1 for count in image_counts.values()),
         "identical_content_groups_across_patients": len(identical_content_groups),
-        "patients_in_identical_content_groups": len(
-            set().union(*identical_content_groups)
-        ) if identical_content_groups else 0,
+        "patients_in_identical_content_groups": len(set().union(*identical_content_groups))
+        if identical_content_groups
+        else 0,
         "global": global_summary,
         "by_site": summaries,
         "observations": observations,
         "limits": [
             "Les performances du modèle par groupe ne sont pas encore mesurées.",
             "Les fichiers sont comparés par leur empreinte binaire.",
-            "Des conversions différentes d'une même acquisition peuvent échapper "
-            "à cette comparaison.",
+            "Des conversions différentes d'une même acquisition peuvent échapper à cette comparaison.",
             "Aucun centre n'est exclu par cet audit.",
         ],
     }

@@ -26,8 +26,11 @@ from adhd.utils import fingerprint, save_json
 
 
 ALLOWED_SPLITS = (
-    "train", "validation", "test_internal",
-    "test_external", "controls_external",
+    "train",
+    "validation",
+    "test_internal",
+    "test_external",
+    "controls_external",
 )
 
 
@@ -44,9 +47,7 @@ def save_and_check_volume(prepared, path):
         values = saved.get_fdata(dtype=np.float32)
         if not np.array_equal(values, prepared["array"]):
             raise RuntimeError("Valeurs différentes après enregistrement.")
-        if not np.allclose(
-            saved.affine, prepared["affine"], rtol=1e-5, atol=1e-4
-        ):
+        if not np.allclose(saved.affine, prepared["affine"], rtol=1e-5, atol=1e-4):
             raise RuntimeError("Position spatiale différente après enregistrement.")
         if nib.aff2axcodes(saved.affine) != ("R", "A", "S"):
             raise RuntimeError("Orientation finale inattendue.")
@@ -92,30 +93,21 @@ def run(args):
     provenance = {
         "split_manifest_sha256": fingerprint(args.split_file),
         "config_sha256": fingerprint(args.config_file),
-        "normalization_code_sha256": fingerprint(
-            Path(__file__).with_name("data.py")
-        ),
+        "normalization_code_sha256": fingerprint(Path(__file__).with_name("data.py")),
         "batch_code_sha256": fingerprint(Path(__file__)),
-        "versions": {
-            package: version(package)
-            for package in ("monai", "torch", "numpy", "nibabel", "scipy")
-        },
+        "versions": {package: version(package) for package in ("monai", "torch", "numpy", "nibabel", "scipy")},
     }
     import hashlib
-    signature = hashlib.sha256(
-        json.dumps(provenance, sort_keys=True).encode("utf-8")
-    ).hexdigest()
+
+    signature = hashlib.sha256(json.dumps(provenance, sort_keys=True).encode("utf-8")).hexdigest()
 
     records = sorted(
-        (
-            row for row in source["records"]
-            if row["split"] in args.splits
-        ),
+        (row for row in source["records"] if row["split"] in args.splits),
         key=lambda row: (row["split"], row["pseudo_id"], row["source_sha256"]),
     )
     available_count = len(records)
     if args.limit is not None:
-        records = records[:args.limit]
+        records = records[: args.limit]
     if not records:
         raise RuntimeError("Aucune image sélectionnée.")
 
@@ -141,10 +133,7 @@ def run(args):
     output.mkdir(mode=0o700, exist_ok=True)
 
     started = time.monotonic()
-    run_id = (
-        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        + "_" + uuid.uuid4().hex[:8]
-    )
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "_" + uuid.uuid4().hex[:8]
     counts = Counter()
     results = []
     failures = []
@@ -162,16 +151,13 @@ def run(args):
 
         for number, row in enumerate(records, start=1):
             print(
-                f"Image {number}/{len(records)} : "
-                f"{row['site']}, groupe {row['split']}",
+                f"Image {number}/{len(records)} : {row['site']}, groupe {row['split']}",
                 flush=True,
             )
 
             try:
                 original = args.raw_root / row["source_relative_path"]
-                if original.is_symlink() or not original.resolve().is_relative_to(
-                    args.raw_root.resolve()
-                ):
+                if original.is_symlink() or not original.resolve().is_relative_to(args.raw_root.resolve()):
                     raise RuntimeError("Fichier source non autorisé.")
 
                 # Vérifier l'original même si un résultat existe déjà.
@@ -223,13 +209,16 @@ def run(args):
 
                         # Rendre le volume disponible après sa vérification.
                         pending.replace(volume)
-                        save_json(receipt, {
-                            **expected,
-                            "prepared_sha256": prepared_hash,
-                            "prepared_filename": volume.name,
-                            "statistics": statistics,
-                            "recorded_at": datetime.now(timezone.utc).isoformat(),
-                        })
+                        save_json(
+                            receipt,
+                            {
+                                **expected,
+                                "prepared_sha256": prepared_hash,
+                                "prepared_filename": volume.name,
+                                "statistics": statistics,
+                                "recorded_at": datetime.now(timezone.utc).isoformat(),
+                            },
+                        )
                     finally:
                         pending.unlink(missing_ok=True)
                         receipt_pending.unlink(missing_ok=True)
@@ -237,49 +226,52 @@ def run(args):
                     counts["repaired" if repairing else "created"] += 1
                     print("  Volume enregistré et relu avec succès.", flush=True)
 
-                results.append({
-                    **expected,
-                    "prepared_relative_path": str(volume.relative_to(output)),
-                    "receipt_relative_path": str(receipt.relative_to(output)),
-                    "prepared_sha256": prepared_hash,
-                })
+                results.append(
+                    {
+                        **expected,
+                        "prepared_relative_path": str(volume.relative_to(output)),
+                        "receipt_relative_path": str(receipt.relative_to(output)),
+                        "prepared_sha256": prepared_hash,
+                    }
+                )
 
             except Exception as error:
                 counts["failed"] += 1
-                failures.append({
-                    "source_relative_path": row["source_relative_path"],
-                    "error_type": type(error).__name__,
-                    "error_message": str(error),
-                })
+                failures.append(
+                    {
+                        "source_relative_path": row["source_relative_path"],
+                        "error_type": type(error).__name__,
+                        "error_message": str(error),
+                    }
+                )
                 print(
-                    f"  Échec enregistré dans le rapport privé : "
-                    f"{type(error).__name__}",
+                    f"  Échec enregistré dans le rapport privé : {type(error).__name__}",
                     flush=True,
                 )
 
         report_path = args.report_dir / f"preparation_{run_id}.json"
-        save_json(report_path, {
-            "schema_version": 1,
-            "preparation_version": "historical_preparation_v1",
-            "run_id": run_id,
-            "source_split_run_id": source["run_id"],
-            "configuration": config,
-            "provenance": provenance,
-            "preparation_signature": signature,
-            "output_directory": output.name,
-            "requested_splits": args.splits,
-            "available_images_in_requested_splits": available_count,
-            "selected_images": len(records),
-            "scope_limited": len(records) < available_count,
-            "status": "failed" if failures else "complete_for_selected_scope",
-            "duration_seconds": time.monotonic() - started,
-            "summary": {
-                name: counts[name]
-                for name in ("created", "reused", "repaired", "failed")
+        save_json(
+            report_path,
+            {
+                "schema_version": 1,
+                "preparation_version": "historical_preparation_v1",
+                "run_id": run_id,
+                "source_split_run_id": source["run_id"],
+                "configuration": config,
+                "provenance": provenance,
+                "preparation_signature": signature,
+                "output_directory": output.name,
+                "requested_splits": args.splits,
+                "available_images_in_requested_splits": available_count,
+                "selected_images": len(records),
+                "scope_limited": len(records) < available_count,
+                "status": "failed" if failures else "complete_for_selected_scope",
+                "duration_seconds": time.monotonic() - started,
+                "summary": {name: counts[name] for name in ("created", "reused", "repaired", "failed")},
+                "prepared_records": results,
+                "failures": failures,
             },
-            "prepared_records": results,
-            "failures": failures,
-        })
+        )
 
     print("\nPRÉPARATION DU LOT TERMINÉE")
     print(f"Images sélectionnées : {len(records)} / {available_count}")
@@ -292,9 +284,7 @@ def run(args):
     print("Originaux conservés ; Brown non préparé.")
 
     if failures:
-        raise RuntimeError(
-            "Le lot contient des échecs. Consulter le rapport privé."
-        )
+        raise RuntimeError("Le lot contient des échecs. Consulter le rapport privé.")
 
 
 def main():
@@ -304,9 +294,7 @@ def main():
     parser.add_argument("--config-file", type=Path, required=True)
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--report-dir", type=Path, required=True)
-    parser.add_argument(
-        "--splits", nargs="+", choices=ALLOWED_SPLITS, default=["train"]
-    )
+    parser.add_argument("--splits", nargs="+", choices=ALLOWED_SPLITS, default=["train"])
     parser.add_argument("--limit", type=int)
     run(parser.parse_args())
 

@@ -8,6 +8,18 @@ médicale fiable. Sa calibration devra être étudiée séparément.
 """
 
 import numpy as np
+from contextlib import nullcontext
+from math import gcd
+from pathlib import Path
+from torch import nn
+from torch.utils.data import Dataset
+import csv
+import hashlib
+import json
+import math
+import os
+import torch
+import uuid
 
 
 METRICS_VERSION = "binary_metrics_v1"
@@ -18,17 +30,11 @@ def validate_inputs(targets, scores, threshold):
     targets = np.asarray(targets, dtype=np.float64)
     scores = np.asarray(scores, dtype=np.float64)
 
-    if (
-        targets.ndim != 1 or scores.ndim != 1
-        or targets.size == 0 or targets.shape != scores.shape
-    ):
+    if targets.ndim != 1 or scores.ndim != 1 or targets.size == 0 or targets.shape != scores.shape:
         raise ValueError("Deux listes non vides de même longueur sont attendues.")
     if not np.isfinite(targets).all() or not np.isin(targets, [0, 1]).all():
         raise ValueError("Les classes doivent être 0 ou 1.")
-    if (
-        not np.isfinite(scores).all()
-        or np.any(scores < 0) or np.any(scores > 1)
-    ):
+    if not np.isfinite(scores).all() or np.any(scores < 0) or np.any(scores > 1):
         raise ValueError("Les scores doivent être finis et compris entre 0 et 1.")
 
     threshold = float(threshold)
@@ -49,7 +55,7 @@ def ranking_metrics(targets, scores):
     # Le calcul se fait par petits groupes pour limiter la mémoire.
     correct_pairs = 0.0
     for start in range(0, positives.size, 256):
-        differences = positives[start:start + 256, None] - negatives[None, :]
+        differences = positives[start : start + 256, None] - negatives[None, :]
         correct_pairs += float(np.count_nonzero(differences > 0))
         correct_pairs += 0.5 * float(np.count_nonzero(differences == 0))
     roc_auc = correct_pairs / (positives.size * negatives.size)
@@ -61,14 +67,10 @@ def ranking_metrics(targets, scores):
     sorted_targets = targets[order]
     cumulative_positives = np.cumsum(sorted_targets)
 
-    ends = np.flatnonzero(
-        np.r_[sorted_scores[:-1] != sorted_scores[1:], True]
-    )
+    ends = np.flatnonzero(np.r_[sorted_scores[:-1] != sorted_scores[1:], True])
     recall = cumulative_positives[ends] / positives.size
     precision = cumulative_positives[ends] / (ends + 1)
-    average_precision = np.sum(
-        np.diff(np.r_[0.0, recall]) * precision
-    )
+    average_precision = np.sum(np.diff(np.r_[0.0, recall]) * precision)
     return float(roc_auc), float(average_precision)
 
 
@@ -91,15 +93,8 @@ def binary_metrics(targets, scores, threshold=0.5):
     sensitivity = tp / adhd if adhd else None
     specificity = tn / controls if controls else None
     precision = tp / (tp + fp) if tp + fp else None
-    balanced_accuracy = (
-        (sensitivity + specificity) / 2
-        if sensitivity is not None and specificity is not None
-        else None
-    )
-    f1 = (
-        2 * tp / (2 * tp + fp + fn)
-        if adhd else None
-    )
+    balanced_accuracy = (sensitivity + specificity) / 2 if sensitivity is not None and specificity is not None else None
+    f1 = 2 * tp / (2 * tp + fp + fn) if adhd else None
 
     roc_auc, average_precision = ranking_metrics(targets, scores)
 
@@ -145,9 +140,7 @@ def grouped_metrics(targets, scores, sites, threshold=0.5):
     return {
         "global": binary_metrics(targets, scores, threshold),
         "by_site": {
-            site: binary_metrics(
-                targets[sites == site], scores[sites == site], threshold
-            )
+            site: binary_metrics(targets[sites == site], scores[sites == site], threshold)
             for site in sorted(set(sites.tolist()))
         },
     }
@@ -162,11 +155,6 @@ Une conversion en probabilité sera effectuée lors de l'évaluation.
 Ces modèles ne constituent pas des outils de diagnostic médical validés.
 """
 
-from math import gcd
-
-import torch
-from torch import nn
-
 
 MODEL_CODE_VERSION = "adhd3d_v1"
 
@@ -177,11 +165,7 @@ def normalization(channels):
 
 
 def check_parameters(base_channels, dropout):
-    if (
-        not isinstance(base_channels, int)
-        or isinstance(base_channels, bool)
-        or base_channels < 4
-    ):
+    if not isinstance(base_channels, int) or isinstance(base_channels, bool) or base_channels < 4:
         raise ValueError("Au moins quatre canaux de base sont attendus.")
     if not 0 <= dropout < 1:
         raise ValueError("Le dropout doit être compris entre 0 inclus et 1 exclu.")
@@ -189,12 +173,7 @@ def check_parameters(base_channels, dropout):
 
 def check_input(image):
     # Format d'un lot : images × canaux × profondeur × hauteur × largeur.
-    if (
-        image.ndim != 5
-        or image.shape[0] < 1
-        or image.shape[1] != 1
-        or min(image.shape[2:]) < 16
-    ):
+    if image.ndim != 5 or image.shape[0] < 1 or image.shape[1] != 1 or min(image.shape[2:]) < 16:
         raise ValueError("Un lot de volumes 3D à un canal est attendu.")
 
 
@@ -213,15 +192,21 @@ class SimpleCNN3D(nn.Module):
             base_channels * 4,
             base_channels * 8,
         ):
-            layers.extend([
-                # Chercher des motifs dans les trois directions du volume.
-                nn.Conv3d(
-                    incoming, outgoing, kernel_size=3,
-                    stride=2, padding=1, bias=False,
-                ),
-                normalization(outgoing),
-                nn.ReLU(inplace=True),
-            ])
+            layers.extend(
+                [
+                    # Chercher des motifs dans les trois directions du volume.
+                    nn.Conv3d(
+                        incoming,
+                        outgoing,
+                        kernel_size=3,
+                        stride=2,
+                        padding=1,
+                        bias=False,
+                    ),
+                    normalization(outgoing),
+                    nn.ReLU(inplace=True),
+                ]
+            )
             incoming = outgoing
 
         self.features = nn.Sequential(*layers)
@@ -242,9 +227,7 @@ class ResidualBlock3D(nn.Module):
     def __init__(self, incoming, outgoing, stride=1):
         super().__init__()
         self.branch = nn.Sequential(
-            nn.Conv3d(
-                incoming, outgoing, 3, stride=stride, padding=1, bias=False
-            ),
+            nn.Conv3d(incoming, outgoing, 3, stride=stride, padding=1, bias=False),
             normalization(outgoing),
             nn.ReLU(inplace=True),
             nn.Conv3d(outgoing, outgoing, 3, padding=1, bias=False),
@@ -254,9 +237,7 @@ class ResidualBlock3D(nn.Module):
             nn.Identity()
             if incoming == outgoing and stride == 1
             else nn.Sequential(
-                nn.Conv3d(
-                    incoming, outgoing, 1, stride=stride, bias=False
-                ),
+                nn.Conv3d(incoming, outgoing, 1, stride=stride, bias=False),
                 normalization(outgoing),
             )
         )
@@ -275,24 +256,21 @@ class ResNet3D(nn.Module):
     """
 
     def __init__(
-        self, base_channels=8, dropout=0.2,
+        self,
+        base_channels=8,
+        dropout=0.2,
         blocks_per_stage=(1, 1, 1, 1),
     ):
         super().__init__()
         check_parameters(base_channels, dropout)
         blocks_per_stage = tuple(blocks_per_stage)
         if len(blocks_per_stage) != 4 or any(
-            not isinstance(count, int)
-            or isinstance(count, bool)
-            or count < 1
-            for count in blocks_per_stage
+            not isinstance(count, int) or isinstance(count, bool) or count < 1 for count in blocks_per_stage
         ):
             raise ValueError("Quatre nombres positifs de blocs sont attendus.")
 
         self.stem = nn.Sequential(
-            nn.Conv3d(
-                1, base_channels, 7, stride=2, padding=3, bias=False
-            ),
+            nn.Conv3d(1, base_channels, 7, stride=2, padding=3, bias=False),
             normalization(base_channels),
             nn.ReLU(inplace=True),
             nn.MaxPool3d(3, stride=2, padding=1),
@@ -301,7 +279,7 @@ class ResNet3D(nn.Module):
         layers = []
         incoming = base_channels
         for stage, count in enumerate(blocks_per_stage):
-            outgoing = base_channels * (2 ** stage)
+            outgoing = base_channels * (2**stage)
             for position in range(count):
                 stride = 2 if stage > 0 and position == 0 else 1
                 layers.append(ResidualBlock3D(incoming, outgoing, stride))
@@ -320,7 +298,10 @@ class ResNet3D(nn.Module):
 
 
 def create_model(
-    name, base_channels=8, dropout=0.2, blocks_per_stage=None,
+    name,
+    base_channels=8,
+    dropout=0.2,
+    blocks_per_stage=None,
 ):
     """Construire un modèle avec les paramètres enregistrés pour un essai."""
     if name == "simplecnn3d":
@@ -329,11 +310,7 @@ def create_model(
         return SimpleCNN3D(base_channels, dropout)
 
     if name == "resnet3d":
-        blocks = (
-            (1, 1, 1, 1)
-            if blocks_per_stage is None
-            else blocks_per_stage
-        )
+        blocks = (1, 1, 1, 1) if blocks_per_stage is None else blocks_per_stage
         return ResNet3D(base_channels, dropout, blocks)
 
     raise ValueError("Modèle attendu : simplecnn3d ou resnet3d.")
@@ -344,15 +321,6 @@ def create_model(
 Une image est ouverte à la demande : le jeu complet n'est pas chargé en mémoire.
 Les centres servent aux analyses ; ils ne sont pas fournis comme entrée au CNN.
 """
-
-import csv
-import hashlib
-import json
-from pathlib import Path
-
-import numpy as np
-import torch
-from torch.utils.data import Dataset
 
 
 def fingerprint(path):
@@ -377,9 +345,7 @@ class ADHD200Dataset(Dataset):
         if not marker.is_file():
             raise RuntimeError("Un export local complet est requis.")
 
-        info = json.loads(
-            (self.root / "dataset_info.json").read_text(encoding="utf-8")
-        )
+        info = json.loads((self.root / "dataset_info.json").read_text(encoding="utf-8"))
         if (
             info.get("schema_version") != 1
             or info.get("array_shape") != [128, 128, 128]
@@ -394,9 +360,7 @@ class ADHD200Dataset(Dataset):
 
         with table.open("r", encoding="utf-8", newline="") as stream:
             reader = csv.DictReader(stream)
-            if reader.fieldnames != [
-                "image_id", "file", "split", "target", "site", "sha256"
-            ]:
+            if reader.fieldnames != ["image_id", "file", "split", "target", "site", "sha256"]:
                 raise RuntimeError("Colonnes du tableau inattendues.")
             all_rows = list(reader)
 
@@ -433,11 +397,7 @@ class ADHD200Dataset(Dataset):
             raise RuntimeError("Chemin d'image non autorisé.")
 
         path = self.root / relative
-        if (
-            path.is_symlink()
-            or not path.resolve().is_relative_to(self.root)
-            or not path.is_file()
-        ):
+        if path.is_symlink() or not path.resolve().is_relative_to(self.root) or not path.is_file():
             raise RuntimeError("Fichier d'image absent ou non autorisé.")
 
         # Vérifier l'empreinte à la première lecture par ce lecteur.
@@ -484,15 +444,6 @@ Le programme principal décidera du nombre de passages, de l'arrêt
 et des sauvegardes à conserver. Ce module exécute les calculs.
 """
 
-from contextlib import nullcontext
-import math
-import os
-from pathlib import Path
-import uuid
-
-import torch
-
-
 
 def make_optimizer(model, config):
     """Construire AdamW en séparant les poids à pénaliser des autres paramètres."""
@@ -501,10 +452,7 @@ def make_optimizer(model, config):
 
     rate = float(config["learning_rate"])
     decay = float(config["weight_decay"])
-    if (
-        not math.isfinite(rate) or rate <= 0
-        or not math.isfinite(decay) or decay < 0
-    ):
+    if not math.isfinite(rate) or rate <= 0 or not math.isfinite(decay) or decay < 0:
         raise ValueError("Vitesse d'apprentissage ou pénalisation invalide.")
 
     penalized = []
@@ -542,11 +490,7 @@ def select_precision(device, mode="auto"):
     if mode == "float32":
         return None
     if mode == "auto":
-        return (
-            torch.bfloat16
-            if torch.cuda.is_bf16_supported()
-            else torch.float16
-        )
+        return torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
     if mode == "bfloat16" and not torch.cuda.is_bf16_supported():
         raise RuntimeError("Ce GPU ne prend pas en charge bfloat16.")
     return torch.bfloat16 if mode == "bfloat16" else torch.float16
@@ -562,8 +506,15 @@ def precision_context(device, precision):
 
 
 def train_epoch(
-    model, loader, optimizer, criterion, device, scaler,
-    accumulation_steps=1, clip_norm=1.0, precision=None,
+    model,
+    loader,
+    optimizer,
+    criterion,
+    device,
+    scaler,
+    accumulation_steps=1,
+    clip_norm=1.0,
+    precision=None,
 ):
     """Ajuster les poids pendant un passage sur l'entraînement.
 
@@ -615,26 +566,17 @@ def train_epoch(
         # Cumuler les ajustements calculés, sans modifier encore les poids.
         scaler.scale(loss).backward()
 
-        boundary = (
-            position % accumulation_steps == 0
-            or position == len(loader)
-        )
+        boundary = position % accumulation_steps == 0 or position == len(loader)
         if not boundary:
             continue
 
         # Revenir à l'échelle réelle avant de normaliser et limiter les gradients.
         scaler.unscale_(optimizer)
-        parameters = [
-            parameter for parameter in model.parameters()
-            if parameter.grad is not None
-        ]
+        parameters = [parameter for parameter in model.parameters() if parameter.grad is not None]
         if not parameters:
             raise RuntimeError("Aucun gradient n'a été calculé.")
 
-        finite = all(
-            torch.isfinite(parameter.grad).all().item()
-            for parameter in parameters
-        )
+        finite = all(torch.isfinite(parameter.grad).all().item() for parameter in parameters)
 
         if not finite:
             # En float16, le mécanisme de mise à l'échelle peut ignorer
@@ -648,9 +590,7 @@ def train_epoch(
             for parameter in parameters:
                 parameter.grad.div_(accumulated_images)
 
-            torch.nn.utils.clip_grad_norm_(
-                parameters, max_norm=clip_norm, error_if_nonfinite=True
-            )
+            torch.nn.utils.clip_grad_norm_(parameters, max_norm=clip_norm, error_if_nonfinite=True)
             scaler.step(optimizer)
             scaler.update()
             updates += 1
@@ -671,7 +611,12 @@ def train_epoch(
 
 @torch.inference_mode()
 def evaluate_epoch(
-    model, loader, criterion, device, threshold=0.5, precision=None,
+    model,
+    loader,
+    criterion,
+    device,
+    threshold=0.5,
+    precision=None,
 ):
     """Mesurer les résultats sans calculer de gradients ni modifier les poids."""
     if criterion.reduction != "sum":
@@ -704,9 +649,7 @@ def evaluate_epoch(
         identifiers = list(batch["image_id"])
         sites = list(batch["site"])
 
-        if not (
-            len(scores) == len(labels) == len(identifiers) == len(sites)
-        ):
+        if not (len(scores) == len(labels) == len(identifiers) == len(sites)):
             raise RuntimeError("Références du lot incompatibles.")
 
         total_loss += float(loss.cpu())
@@ -714,27 +657,25 @@ def evaluate_epoch(
         scores_all.extend(scores)
         sites_all.extend(sites)
 
-        for identifier, site, label, score in zip(
-            identifiers, sites, labels, scores, strict=True
-        ):
+        for identifier, site, label, score in zip(identifiers, sites, labels, scores, strict=True):
             if identifier in seen_identifiers:
                 raise RuntimeError("Une image apparaît deux fois dans la validation.")
             seen_identifiers.add(identifier)
-            predictions.append({
-                "image_id": identifier,
-                "site": site,
-                "target": int(label),
-                "score": float(score),
-            })
+            predictions.append(
+                {
+                    "image_id": identifier,
+                    "site": site,
+                    "target": int(label),
+                    "score": float(score),
+                }
+            )
 
     if not targets_all:
         raise RuntimeError("La validation est vide.")
 
     return {
         "loss": total_loss / len(targets_all),
-        "metrics": grouped_metrics(
-            targets_all, scores_all, sites_all, threshold
-        ),
+        "metrics": grouped_metrics(targets_all, scores_all, sites_all, threshold),
         "predictions": predictions,
     }
 
@@ -751,9 +692,7 @@ def save_checkpoint(path, state):
     temporary = path.parent / (path.name + "." + uuid.uuid4().hex + ".tmp")
 
     try:
-        descriptor = os.open(
-            temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
-        )
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(descriptor, "wb") as stream:
             torch.save(state, stream)
             stream.flush()

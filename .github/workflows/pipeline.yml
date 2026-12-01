@@ -13,6 +13,8 @@ jobs:
         with: {python-version: "3.12"}
       # Porte qualité : secrets, données patient, Python invalide, dépendances, règles d'équipe.
       - run: python tests/quality_gate.py
+      # Style PEP 8 : ruff vérifie le code et son format (règles dans pyproject.toml).
+      - run: pip install ruff==0.16.9 && ruff check . && ruff format --check .
       - run: python deploy.py prepare --data "$RUNNER_TEMP/adhd_test"
       - run: docker compose config --quiet
       - run: docker compose build api

@@ -60,8 +60,7 @@ def make_assignments(records, roles, seed, fraction, test_fraction):
     for (site, target), identities in sorted(groups.items()):
         if len(identities) < 3:
             raise RuntimeError(
-                "Un groupe centre/classe contient moins de trois patients. "
-                "La stratégie doit être réexaminée."
+                "Un groupe centre/classe contient moins de trois patients. La stratégie doit être réexaminée."
             )
 
         # Un classement déterministe évite de dépendre de l'ordre des fichiers.
@@ -76,8 +75,7 @@ def make_assignments(records, roles, seed, fraction, test_fraction):
 
         if validation_count + test_count >= len(ordered):
             raise RuntimeError(
-                "Ce groupe centre/classe ne permet pas les trois usages. "
-                "La stratégie doit être réexaminée."
+                "Ce groupe centre/classe ne permet pas les trois usages. La stratégie doit être réexaminée."
             )
 
         for position, pseudo in enumerate(ordered):
@@ -105,12 +103,7 @@ def run(matching_file, config_file, private_dir, splits_dir, summary_dir):
     fraction = float(config["validation_fraction"])
     test_fraction = float(config["test_fraction"])
 
-    if (
-        not isinstance(seed, int)
-        or not 0 < fraction < 1
-        or not 0 < test_fraction < 1
-        or fraction + test_fraction >= 1
-    ):
+    if not isinstance(seed, int) or not 0 < fraction < 1 or not 0 < test_fraction < 1 or fraction + test_fraction >= 1:
         raise RuntimeError("Graine ou proportion invalide.")
 
     records = source["labeled_records"] + source["unlabeled_records"]
@@ -135,16 +128,18 @@ def run(matching_file, config_file, private_dir, splits_dir, summary_dir):
         private_records.append({**record, "split": split})
 
         # Ne pas transmettre les chemins bruts dans la liste de travail.
-        working_records.append({
-            "pseudo_id": pseudo,
-            "site": record["site"],
-            "target_binary": record["target_binary"],
-            "split": split,
-        })
+        working_records.append(
+            {
+                "pseudo_id": pseudo,
+                "site": record["site"],
+                "target_binary": record["target_binary"],
+                "split": split,
+            }
+        )
 
     names = sorted(patient_sets)
     for position, first in enumerate(names):
-        for second in names[position + 1:]:
+        for second in names[position + 1 :]:
             if patient_sets[first] & patient_sets[second]:
                 raise RuntimeError("Un patient apparaît dans plusieurs groupes.")
 
@@ -153,10 +148,7 @@ def run(matching_file, config_file, private_dir, splits_dir, summary_dir):
 
     summaries = {}
     for split in names:
-        group = [
-            record for record in records
-            if assignments[record["pseudo_id"]] == split
-        ]
+        group = [record for record in records if assignments[record["pseudo_id"]] == split]
         unique = {record["pseudo_id"]: record for record in group}
         classes = Counter(record["target_binary"] for record in unique.values())
         sites = Counter(record["site"] for record in unique.values())
@@ -178,9 +170,7 @@ def run(matching_file, config_file, private_dir, splits_dir, summary_dir):
     for name in ("validation", "test_internal", "test_external"):
         group = summaries.get(name, {})
         if group.get("controls", 0) == 0 or group.get("adhd", 0) == 0:
-            raise RuntimeError(
-                "Un groupe d'évaluation ne contient pas les deux classes."
-            )
+            raise RuntimeError("Un groupe d'évaluation ne contient pas les deux classes.")
 
     # Vérifier explicitement le respect des rôles de centres.
     for record in records:
@@ -220,21 +210,24 @@ def run(matching_file, config_file, private_dir, splits_dir, summary_dir):
     save_json(working_path, {**metadata, "records": working_records})
 
     summary_path = summary_dir / f"split_summary_{run_id}.json"
-    save_json(summary_path, {
-        **metadata,
-        "groups": summaries,
-        "train_positive_weight_reference": train_positive_weight,
-        "checks": {
-            "patient_groups_disjoint": True,
-            "identical_content_groups_disjoint": True,
-            "input_order_independent": True,
+    save_json(
+        summary_path,
+        {
+            **metadata,
+            "groups": summaries,
+            "train_positive_weight_reference": train_positive_weight,
+            "checks": {
+                "patient_groups_disjoint": True,
+                "identical_content_groups_disjoint": True,
+                "input_order_independent": True,
+            },
+            "limits": [
+                "Le test externe combine différences de centre et de population.",
+                "Les témoins externes ne permettent pas une évaluation des deux classes.",
+                "Aucune garantie de test inédit pour les modèles précédemment entraînés.",
+            ],
         },
-        "limits": [
-            "Le test externe combine différences de centre et de population.",
-            "Les témoins externes ne permettent pas une évaluation des deux classes.",
-            "Aucune garantie de test inédit pour les modèles précédemment entraînés.",
-        ],
-    })
+    )
 
     print("RÉPARTITION DES PATIENTS TERMINÉE")
     for split, summary in summaries.items():
@@ -266,8 +259,11 @@ def main():
     parser.add_argument("--summary-dir", type=Path, required=True)
     args = parser.parse_args()
     run(
-        args.matching_file, args.config_file, args.private_dir,
-        args.splits_dir, args.summary_dir,
+        args.matching_file,
+        args.config_file,
+        args.private_dir,
+        args.splits_dir,
+        args.summary_dir,
     )
 
 

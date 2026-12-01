@@ -32,6 +32,10 @@ class AutomationTests(unittest.TestCase):
         self.assertEqual(deploy["if"], "github.event_name == 'push' && github.ref == 'refs/heads/main'")
         self.assertIn("self-hosted", deploy["runs-on"])            # sur la machine de production
         self.assertFalse((ROOT / ".github/workflows/retrain.yml").exists())   # plus de réentraînement manuel
+        release = workflow["jobs"]["release"]
+        self.assertEqual(release["needs"], "deploy")              # une version par déploiement réussi
+        self.assertEqual(release["permissions"], {"contents": "write"})
+        self.assertEqual(workflow["permissions"], {"contents": "read"})   # lecture seule partout ailleurs
 
     def test_kaggle_settings_survive_each_automatic_install(self):
         import deploy

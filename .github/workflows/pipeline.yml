@@ -38,3 +38,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: python3 deploy.py install --target "$HOME/ADHD200_PIPELINE" --data "$HOME/ADHD200_DATA"
+  release:
+    needs: deploy
+    # Version du code : après chaque déploiement réussi, une étiquette et une note de version (pull requests incluses).
+    runs-on: ubuntu-24.04
+    permissions: {contents: write}   # seule étape autorisée à écrire sur le dépôt (moindre privilège)
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v$(date -u +%Y.%m.%d)-${{ github.run_number }}"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && exit 0
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Déploiement $TAG" --generate-notes

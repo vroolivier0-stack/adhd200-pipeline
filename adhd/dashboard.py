@@ -76,15 +76,24 @@ def overlay(anatomy, heat):
     return np.kron(image, np.ones((6, 6, 1)))  # agrandissement : 64 points -> 384 pixels
 
 
+# Accessibilité : un état ne passe jamais par la couleur seule ; une icône et un mot l'accompagnent.
+def alerte(text):
+    st.error("Alerte : " + text, icon="⚠️")
+
+
+def ok(text):
+    st.success("OK : " + text, icon="✅")
+
+
 st.set_page_config(page_title="ADHD200 — démonstration", layout="wide")
 st.title("ADHD200 — pipeline de recherche")
-st.warning("Démonstration technique : les scores ne sont pas des diagnostics médicaux.")
+st.warning("Démonstration technique : les scores ne sont pas des diagnostics médicaux.", icon="ℹ️")
 if st.button("Actualiser"):
     st.rerun()
 try:
     report = http("/summary")
 except Exception:
-    st.error("API indisponible : vérifier les services et les journaux.")
+    alerte("API indisponible : vérifier les services et les journaux.")
     st.stop()
 
 versions = report.get("versions") or {}
@@ -459,11 +468,9 @@ with supervision:
                 f"Pas assez pour conclure (minimum : {minimum})."
             )
         elif body["input_drift"]:
-            st.error(
-                f"Contrôle du {when(last['created_at'])} : les images reçues diffèrent de celles de l’entraînement."
-            )
+            alerte(f"Contrôle du {when(last['created_at'])} : les images reçues diffèrent de celles de l’entraînement.")
         else:
-            st.success(
+            ok(
                 f"Contrôle du {when(last['created_at'])} : pas de dérive détectée sur {body.get('subjects')} patient(s)."
             )
         performance = (body.get("performance") or {}).get("global") or {}
@@ -473,7 +480,7 @@ with supervision:
                 f"Performance du champion sur {body.get('labeled_subjects', '—')} patient(s) diagnostiqué(s) : "
                 f"AUC {auc:.3f} (validation : {reference:.3f})."
             )
-            (st.error if reference is not None and auc < reference - 0.10 else st.success)(text)
+            (alerte if reference is not None and auc < reference - 0.10 else ok)(text)
         else:
             st.info("Performance : pas encore assez de patients diagnostiqués (5 témoins et 5 ADHD minimum).")
         if body.get("limit"):
@@ -488,7 +495,7 @@ with supervision:
             f"{evidently['drifted_columns']} mesure(s) sur {len(evidently['columns'])} en dérive, "
             f"en comparant {evidently['current_images']} images reçues à {evidently['reference_images']} images d’entraînement."
         )
-        (st.error if evidently["drift_detected"] else st.success)(text)
+        (alerte if evidently["drift_detected"] else ok)(text)
         st.caption(
             "Images reçues par hôpital : "
             + ", ".join(f"{k} {v}" for k, v in evidently["current_by_hospital"].items())
@@ -539,7 +546,10 @@ with supervision:
             )
 
 with explanation:
-    st.caption("Quelles zones de l’image ont le plus pesé dans le score ? En rouge : les plus influentes.")
+    st.caption(
+        "Quelles zones de l’image ont le plus pesé dans le score ? "
+        "En rouge vif (les zones les plus claires) : les plus influentes ; chaque vue porte son nom sous l’image."
+    )
     try:
         automatic = http("/explanations")
     except Exception:
@@ -568,7 +578,7 @@ with explanation:
                 hide_index=True,
             )
         else:
-            st.success("Aucun biais marqué par hôpital sur les tests réservés.")
+            ok("Aucun biais marqué par hôpital sur les tests réservés.")
         st.caption(
             f"Garde-fou : {risks['out_of_distribution_guard']}. Hallucinations : {risks['hallucinations']}. Usage : {risks['usage']}."
         )
@@ -606,6 +616,6 @@ with explanation:
                         )
                 st.caption(result["limit"])
             except Exception:
-                st.error("Explication indisponible. Consulter les journaux.")
+                alerte("Explication indisponible. Consulter les journaux.")
     else:
         st.info("Une prédiction réelle est nécessaire pour afficher une explication.")

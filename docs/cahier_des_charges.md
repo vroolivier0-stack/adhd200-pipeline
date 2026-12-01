@@ -20,3 +20,4 @@ et personne pour s'occuper du modèle au quotidien.
 | 7 | Coût proche de zéro, maîtrisé | GPU Kaggle gratuit, inférence sur processeur, quota GPU et budget vérifiés avant chaque entraînement | `adhd/costs.py` |
 | 8 | Respecter le RGPD et expliquer les résultats | Pseudonymisation, contrôle RGPD par le code, biais par hôpital, « hors distribution », cartes de sensibilité | `docs/model_card.md` |
 | 9 | Pouvoir être repris par une équipe | Pull requests, porte qualité, CODEOWNERS, documentation, veille | `docs/equipe.md`, `docs/architecture.md` |
+| 10 | Être utilisable par des personnes en situation de handicap | États jamais signalés par la seule couleur (icône + mot), titres sous les images, navigation au clavier, tout aussi disponible par l'API | `docs/accessibilite.md` |

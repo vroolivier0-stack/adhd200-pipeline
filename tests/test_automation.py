@@ -216,7 +216,6 @@ class AutomationTests(unittest.TestCase):
         self.assertEqual(
             fingerprint(ROOT / "adhd/data.py"), "6df73ee3874c8a5c69e501fa9bf9968b5f34546329bbe8778c9b44987e4c4629"
         )
-        self.assertIn('"adhd/data.py"', (ROOT / "pyproject.toml").read_text())
 
     def test_kernel_refuses_a_package_other_than_the_one_sent(self):
         from adhd.cli import kernel

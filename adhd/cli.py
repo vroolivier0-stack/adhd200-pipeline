@@ -471,7 +471,7 @@ def gate(package, review):
     return True
 
 
-def kernel(destination, kernel_id, dataset):
+def kernel(destination, kernel_id, dataset, expected_csv_sha256=None):
     if "/" not in kernel_id or "/" not in dataset:
         raise ValueError("Identifiants propriétaire/nom requis")
     destination = Path(destination)
@@ -506,6 +506,9 @@ for name in ('simplecnn3d','resnet3d'):
     del model,optimizer
 files=list(pathlib.Path('/kaggle/input').rglob('dataset.csv'))
 if len(files)!=1:raise RuntimeError('Un seul paquet requis')
+# Garde-fou : entraîner uniquement sur le paquet envoyé (Kaggle peut encore servir l'ancienne version).
+import hashlib
+if {expected_csv_sha256!r} and hashlib.sha256(files[0].read_bytes()).hexdigest()!={expected_csv_sha256!r}:raise RuntimeError('Paquet Kaggle inattendu : nouvelle version du dataset pas encore prête')
 from adhd.cli import campaign
 campaign(files[0].parent,pathlib.Path('/kaggle/working/runs'))
 # Fin automatique : publier chaque essai, choisir par règle, poser l'étiquette MLflow.

@@ -265,6 +265,22 @@ def automatic_transfer_check(folder):
     return path
 
 
+def wait_dataset_ready(slug, attempts=60, pause=30):
+    """Attendre que Kaggle ait fini de préparer la nouvelle version du dataset avant de lancer le notebook."""
+    for _ in range(attempts):
+        status = subprocess.run(
+            ["kaggle", "datasets", "status", slug],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=120,
+        )
+        if status.stdout.decode().strip().lower() == "ready":
+            return True
+        time.sleep(pause)
+    raise ValueError("Nouvelle version du dataset Kaggle toujours pas prête")
+
+
 def push_to_kaggle(folder, identifier):
     """Nouvelle version du dataset privé, puis lancement du script d'entraînement."""
     from .cli import kernel
@@ -293,7 +309,9 @@ def push_to_kaggle(folder, identifier):
             stderr=subprocess.PIPE,
             timeout=3 * 3600,
         )
-    code = kernel(root() / "reference/compact/kernels" / identifier, kernel_id, slug)
+        expected = fingerprint(upload / "dataset.csv")
+    wait_dataset_ready(slug)
+    code = kernel(root() / "reference/compact/kernels" / identifier, kernel_id, slug, expected)
     subprocess.run(
         ["kaggle", "kernels", "push", "-p", code],
         check=True,
@@ -492,6 +510,27 @@ def tick():
     if wanted["champion"] is None:
         report.update(status="no_champion", initial_training=request_training("initial"))
     else:
+        challenger = wanted.get("challenger")
+        if challenger is not None and (challenger.tags or {}).get("selection"):
+            try:
+                trained_on = c.get_run(challenger.run_id).data.params.get("data_csv_sha256")
+            except Exception:
+                trained_on = None  # empreinte illisible : on ne déploie pas une version non vérifiée
+            if not rules.trained_on_sent_package(history, trained_on):
+                # Version entraînée sur un autre paquet que celui envoyé : étiquette retirée, jamais déployée.
+                from .registry_deployment import NAME
+
+                c.set_model_version_tag(
+                    NAME, str(challenger.version), "refused", "donnees_differentes_du_paquet_envoye"
+                )
+                c.delete_registered_model_alias(NAME, "challenger")
+                event(
+                    "alert",
+                    {"code": "training_data_mismatch", "version": str(challenger.version)},
+                    "training_data_mismatch_" + str(challenger.version),
+                )
+                report["challenger_refused"] = str(challenger.version)
+                wanted["challenger"] = None
         served = state()
         target = {alias: str(v.version) for alias, v in wanted.items() if v is not None}
         report["status"] = "aligned"

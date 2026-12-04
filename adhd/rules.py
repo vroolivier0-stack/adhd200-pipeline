@@ -142,6 +142,16 @@ def compare_packages(base_rows, base_info, new_rows, new_info):
     return sorted(set(problems))
 
 
+def trained_on_sent_package(history, trained_on):
+    """Le challenger a-t-il été entraîné sur le dernier paquet envoyé à Kaggle ? (empreinte du dataset.csv)"""
+    sent = [
+        h.get("package_csv_sha256") for h in history if h.get("stage") == "submitted" and h.get("package_csv_sha256")
+    ]
+    if not sent:
+        return True  # aucun envoi automatique enregistré (premier modèle du bloc 3) : rien à comparer
+    return trained_on == sent[-1]
+
+
 def training_progress(history, latest_registry_version, now, policy):
     """Repérer les entraînements terminés (nouvelle version au registre) ou trop longs."""
     finished = {h.get("identifier") for h in history if h.get("stage") in ("completed", "timeout", "failed")}

@@ -31,6 +31,7 @@ ALERTS = {
     "deployment_strategy_failed": "canary / A/B testing : étape automatique en échec",
     "budget_limit": "entraînement non lancé : quota GPU de la semaine ou budget du mois atteint",
     "bias_risk": "biais par hôpital sur les tests (étape retirée depuis)",
+    "training_data_mismatch": "version entraînée sur un autre paquet que celui envoyé : refusée",
 }
 STAGES = {
     "requested": "demandé",

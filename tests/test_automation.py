@@ -209,6 +209,44 @@ class AutomationTests(unittest.TestCase):
         self.assertIn("finalize_campaign", source)
         self.assertIn("SERVICE_CONFIG", source)
 
+    def test_kernel_refuses_a_package_other_than_the_one_sent(self):
+        from adhd.cli import kernel
+
+        expected = "ab" * 32
+        with tempfile.TemporaryDirectory() as directory:
+            source = (Path(kernel(directory, "owner/kernel", "owner/dataset", expected)) / "kernel.py").read_text()
+        self.assertIn(expected, source)
+        self.assertIn("Paquet Kaggle inattendu", source)
+        self.assertLess(source.index("Paquet Kaggle inattendu"), source.index("campaign(files[0]"))
+
+    def test_notebook_waits_until_new_dataset_version_is_ready(self):
+        from adhd import automation
+
+        answers = iter([b"pending\n", b"ready\n"])
+        run = lambda *a, **k: SimpleNamespace(stdout=next(answers))  # noqa: E731
+        with (
+            patch.object(automation.subprocess, "run", side_effect=run) as called,
+            patch.object(automation.time, "sleep"),
+        ):
+            self.assertTrue(automation.wait_dataset_ready("owner/dataset"))
+        self.assertEqual(called.call_count, 2)
+        never = lambda *a, **k: SimpleNamespace(stdout=b"pending")  # noqa: E731
+        with patch.object(automation.subprocess, "run", side_effect=never), patch.object(automation.time, "sleep"):
+            with self.assertRaises(ValueError):
+                automation.wait_dataset_ready("owner/dataset", attempts=3)
+
+    def test_challenger_trained_on_another_package_is_refused(self):
+        history = [
+            {"stage": "submitted", "package_csv_sha256": "ancien"},
+            {"stage": "submitted", "package_csv_sha256": "nouveau"},
+        ]
+        self.assertTrue(rules.trained_on_sent_package(history, "nouveau"))
+        self.assertFalse(rules.trained_on_sent_package(history, "ancien"))
+        self.assertFalse(rules.trained_on_sent_package(history, None))
+        self.assertTrue(rules.trained_on_sent_package([], "premier_modele"))  # premier modèle du bloc 3
+        source = (ROOT / "adhd/automation.py").read_text()
+        self.assertIn('delete_registered_model_alias(NAME, "challenger")', source)
+
     def test_service_settings_enable_automatic_retraining_with_limits(self):
         settings = yaml.safe_load((ROOT / "configs/service.yaml").read_text())
         self.assertIs(settings["automatic_retraining"], True)

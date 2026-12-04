@@ -101,7 +101,7 @@ Calculée une seule fois, après le choix du champion. Aucun réglage n'a été 
 - Score de classement minimal de 0,55 et exactitude équilibrée supérieure à 0,50 pour être mis en service.
 - Mise en service progressive et automatique : canary (10 %, erreurs et lenteur), puis A/B testing (50 / 50, AUC sur les patients diagnostiqués) ; promotion ou retour arrière sans intervention.
 - Retour à la version précédente par déplacement de l'étiquette.
-- Score marqué « hors distribution » quand l'image diffère trop de l'entraînement ; biais par hôpital contrôlés pour chaque champion (alerte).
+- Score marqué « hors distribution » quand l'image diffère trop de l'entraînement ; un changement de scanner est repéré par la surveillance de dérive.
 - Chaque prédiction enregistre la version du modèle ; un avertissement « pas un diagnostic » figure dans l'API et le tableau de bord.
 - Une carte de sensibilité montre les zones de l'image qui ont pesé dans le score. Elle n'indique aucune cause médicale.
 

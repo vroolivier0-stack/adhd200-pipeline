@@ -423,92 +423,15 @@ def daily_costs_report():
 # ---------- tâche planifiée ----------
 
 
-def find_holdout_inputs():
-    """Retrouver seul le rapport de préparation des tests (bloc 3) et son dossier de volumes."""
-    policy = settings()
-    if policy.get("holdout_report") and policy.get("holdout_processed_root"):
-        return safe(root(), policy["holdout_report"]), safe(root(), policy["holdout_processed_root"])
-    tests = {"test_internal", "test_external", "controls_external"}
-    found = []
-    for folder in ("reports/private", "reports/compact/private", "reports/compact"):
-        base = root() / folder
-        for path in sorted(base.glob("*.json")) if base.is_dir() else []:
-            try:
-                report = read(path)
-            except (OSError, ValueError):
-                continue
-            records = report.get("prepared_records") if isinstance(report, dict) else None
-            if (
-                not records
-                or not tests & {r.get("split") for r in records}
-                or report.get("summary", {}).get("failed") != 0
-            ):
-                continue
-            for processed in ("historical/processed/compact", "historical/processed", "historical"):
-                if (root() / processed / str(report.get("output_directory", ""))).is_dir():
-                    found.append((path.stat().st_mtime, path, root() / processed))
-                    break
-    if not found:
-        return None
-    _, report, processed = max(found)
-    return report, processed
-
-
-def evaluate_champion(identifier):
-    """Évaluation du champion sur les tests réservés, puis contrôle des biais par hôpital.
-
-    Rapport seulement : les tests ne servent jamais à choisir un modèle. Chaque biais repéré
-    crée une alerte et entre dans la fiche de risques du champion.
-    """
-    from .cli import holdout
-
-    output = root() / "reports/compact" / ("holdout_" + identifier[:16] + ".json")
-    risks = root() / "reports/compact" / ("risks_" + identifier[:16] + ".json")
-    if risks.exists():
-        return {"status": "already_done", "report": risks.name}
-    if not output.exists():
-        inputs = find_holdout_inputs()
-        if inputs is None:
-            event("alert", {"code": "holdout_inputs_missing"}, "holdout_missing_" + identifier)
-            return {"status": "inputs_missing"}
-        holdout(inputs[0], inputs[1], root() / "models/compact" / identifier, output)
-    findings = rules.bias_check(read(output)["groups"], settings())
-    for f in findings:
-        event("alert", {"code": "bias_risk", **f}, "bias_" + identifier[:16] + f["group"] + f["site"] + f["measure"])
-    save_json(
-        risks,
-        {
-            "version": identifier,
-            "bias_findings": findings,
-            "holdout_report": output.name,
-            "out_of_distribution_guard": "score marqué « hors distribution » si une mesure dépasse "
-            f"{settings()['ood_z_threshold']} écarts-types de l'entraînement",
-            "hallucinations": "sans objet au sens d'un LLM : le modèle classe, il ne génère pas de texte",
-            "usage": "aide à la recherche, pas un diagnostic",
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        },
-    )
-    return {"status": "done", "bias_findings": len(findings)}
-
-
 def champion_card(identifier):
-    """Fiche complète du champion (validation, tests, biais, mesures en service), tenue à jour seule."""
+    """Fiche complète du champion (validation, mesures en service), tenue à jour seule."""
     from .model_card import render
     from . import benchmark
 
     folder = root() / "reports/compact"
-
-    def optional(path):
-        try:
-            return read(path)
-        except (OSError, ValueError):
-            return None
-
     bench = benchmark.latest()
     text = render(
         read(root() / "models/compact" / identifier / "release.json"),
-        optional(folder / ("holdout_" + identifier[:16] + ".json")),
-        optional(folder / ("risks_" + identifier[:16] + ".json")),
         bench if bench and bench.get("version") == identifier else None,
     )
     path = folder / "model_cards" / (identifier[:16] + ".md")
@@ -581,11 +504,10 @@ def tick():
                 event("alert", {"code": "automatic_deploy_refused", "wanted": target})
             else:
                 report.update(status="deployed", registry_versions=applied.get("registry_versions"))
-        # Explicabilité et risques : pour chaque champion servi, une seule fois (tests, biais, cartes de sensibilité).
+        # Explicabilité : pour chaque champion servi, une seule fois (cartes de sensibilité, fiche).
         champion = state().get("champion")
         if champion:
             for name, step in (
-                ("evaluation", evaluate_champion),
                 ("explanations", explain_champion),
                 ("model_card", champion_card),
             ):

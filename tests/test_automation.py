@@ -216,30 +216,6 @@ class AutomationTests(unittest.TestCase):
         self.assertEqual(settings["retraining_reserve_size"], 40)
         self.assertGreaterEqual(settings["minimum_new_training_subjects"], 20)
 
-    def test_test_evaluation_inputs_are_found_without_configuration(self):
-        from adhd import automation
-        from adhd.utils import save_json
-
-        with tempfile.TemporaryDirectory() as directory:
-            base = Path(directory)
-            (base / "historical/processed/compact/run_tests").mkdir(parents=True)
-            save_json(
-                base / "reports/compact/private/train_only.json",
-                {"summary": {"failed": 0}, "output_directory": "run_tests", "prepared_records": [{"split": "train"}]},
-            )
-            save_json(
-                base / "reports/compact/private/tests.json",
-                {
-                    "summary": {"failed": 0},
-                    "output_directory": "run_tests",
-                    "prepared_records": [{"split": "test_internal"}, {"split": "controls_external"}],
-                },
-            )
-            with patch("adhd.automation.root", return_value=base), patch("adhd.automation.settings", return_value={}):
-                report, processed = automation.find_holdout_inputs()
-            self.assertEqual(report.name, "tests.json")
-            self.assertEqual(processed, base / "historical/processed/compact")
-
     def test_deployment_modes_are_measured_per_image_and_once_per_champion(self):
         summary = rules.latency_summary([0.8, 1.0, 1.2, 1.0, 1.0], 4)
         self.assertEqual(summary["images_per_call"], 4)
@@ -373,25 +349,7 @@ class AutomationTests(unittest.TestCase):
         self.assertEqual(result["training_gpu_hours"], 3.0)  # session initiale + 1 envoi
         self.assertEqual(result["pilotage"]["gpu_quota_hours_week"], 30.0)
 
-    def test_bias_and_out_of_distribution_are_flagged_automatically(self):
-        policy = {"bias_minimum_specificity": 0.5, "bias_minimum_sensitivity": 0.5, "bias_minimum_patients": 10}
-        groups = {
-            "controls_external": {
-                "by_site": {
-                    "WashU": {"specificity": 26 / 60, "control_count": 60, "sensitivity": None, "adhd_count": 0}
-                }
-            },
-            "test_internal": {
-                "by_site": {
-                    "KKI": {"specificity": 0.9, "control_count": 12, "sensitivity": 0.3, "adhd_count": 4},
-                    "NYU": {"specificity": 0.8, "control_count": 20, "sensitivity": 0.7, "adhd_count": 15},
-                }
-            },
-        }
-        findings = rules.bias_check(groups, policy)
-        self.assertEqual(
-            [(f["site"], f["measure"]) for f in findings], [("WashU", "specificity")]
-        )  # KKI : trop peu d'ADHD pour conclure
+    def test_out_of_distribution_is_flagged_automatically(self):
         reference = {
             "keys": ["mean", "std", "p90", "occupied"],
             "mean": [0.3, 0.2, 0.6, 0.4],
@@ -458,39 +416,18 @@ class AutomationTests(unittest.TestCase):
             "threshold": 0.5,
             "validation": {"roc_auc": 0.704, "sensitivity": 0.667, "specificity": 0.535, "balanced_accuracy": 0.601},
         }
-        holdout = {
-            "groups": {
-                "test_externe": {
-                    "global": {"sample_count": 73, "roc_auc": 0.615, "sensitivity": 0.694, "specificity": 0.595}
-                }
-            }
-        }
-        risks = {
-            "bias_findings": [
-                {
-                    "group": "controls_external",
-                    "site": "WashU",
-                    "measure": "specificity",
-                    "value": 0.433,
-                    "minimum": 0.5,
-                    "patients": 60,
-                }
-            ]
-        }
-        text = render(manifest, holdout, risks)
+        text = render(manifest)
         for expected in (
             "version 5",
             "0,704",
             "Usage interdit",
-            "Tests réservés",
-            "WashU",
             "hors distribution",
             "canary",
             "Par une règle",
         ):
             self.assertIn(expected, text)
         self.assertNotIn("{", text)  # lisible : plus de JSON brut
-        self.assertIn("Usage interdit", render(manifest))  # fiche de base, sans tests
+        self.assertNotIn("Tests réservés", text)  # plus d'évaluation sur les tests réservés
         architecture = (ROOT / "docs/architecture.md").read_text()
         self.assertIn("Ce qui se déclenche tout seul", architecture)
 

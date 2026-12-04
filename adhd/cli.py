@@ -568,68 +568,6 @@ def campaign(package, output):
     return {"runs": count, "test_used": False}
 
 
-def holdout(report_file, processed_root, release_folder, output):
-    import torch
-    import nibabel as nib
-    from .learning import create_model, load_checkpoint, grouped_metrics
-
-    report = read(report_file)
-    manifest = read(Path(release_folder) / "release.json")
-    if report.get("summary", {}).get("failed") != 0 or recipe_hash(
-        report["configuration"]["preprocessing"]
-    ) != recipe_hash(manifest["recipe"]):
-        raise ValueError("Préparation incompatible")
-    base = safe(processed_root, report["output_directory"])
-    model = create_model(manifest["architecture"], **manifest["parameters"]).eval()
-    weights = load_checkpoint(Path(release_folder) / "best.pt")
-    if fingerprint(Path(release_folder) / "best.pt") != manifest["weights_sha256"]:
-        raise ValueError("Poids modifiés")
-    model.load_state_dict(weights["model_state"])
-    torch.set_num_threads(2)
-    groups = {}
-    seen = set()
-    from .automation import retraining_reserve
-
-    reserved = {r["pseudo_id"] for r in retraining_reserve()}
-    excluded = 0
-    for row in report["prepared_records"]:
-        if row["split"] not in {"test_internal", "test_external", "controls_external"}:
-            continue
-        # Les patients de la réserve de réentraînement ne comptent plus dans les tests, pour aucun modèle.
-        if row["pseudo_id"] in reserved:
-            excluded += 1
-            continue
-        if row["pseudo_id"] in seen:
-            raise ValueError("Sujet répété dans le test")
-        seen.add(row["pseudo_id"])
-        path = safe(base, row["prepared_relative_path"])
-        if fingerprint(path) != row["prepared_sha256"]:
-            raise ValueError("Volume modifié")
-        array = nib.load(path).get_fdata(dtype=np.float32)
-        if array.shape != (128, 128, 128) or not np.isfinite(array).all():
-            raise ValueError("Volume invalide")
-        with torch.inference_mode():
-            score = float(torch.sigmoid(model(torch.from_numpy(array).unsqueeze(0).unsqueeze(0)))[0])
-        groups.setdefault(row["split"], []).append((row["target_binary"], score, row["site"]))
-    if not groups:
-        raise ValueError("Aucun groupe de test")
-    results = {
-        name: grouped_metrics([r[0] for r in rows], [r[1] for r in rows], [r[2] for r in rows], manifest["threshold"])
-        for name, rows in groups.items()
-    }
-    save_json(
-        output,
-        {
-            "model_sha256": manifest["weights_sha256"],
-            "preparation_report_sha256": fingerprint(report_file),
-            "groups": results,
-            "model_selection_performed": False,
-            "excluded_retraining_reserve": excluded,
-        },
-    )
-    return {"report": str(output), "groups": list(groups)}
-
-
 def benchmark(ids, repeats):
     from .utils import http
     import time
@@ -689,11 +627,6 @@ def main():
     p = sub.add_parser("transfer-check")
     p.add_argument("package", type=Path)
     p.add_argument("review", type=Path)
-    p = sub.add_parser("holdout")
-    p.add_argument("report", type=Path)
-    p.add_argument("processed_root", type=Path)
-    p.add_argument("release", type=Path)
-    p.add_argument("output", type=Path)
     p = sub.add_parser("benchmark")
     p.add_argument("ids", nargs="+")
     p.add_argument("--repeats", type=int, default=10)
@@ -742,8 +675,6 @@ def main():
         result = {"directory": kernel(args.output, args.id, args.dataset)}
     elif args.command == "campaign":
         result = campaign(args.package, args.output)
-    elif args.command == "holdout":
-        result = holdout(args.report, args.processed_root, args.release, args.output)
     elif args.command == "benchmark":
         result = benchmark(args.ids, args.repeats)
     elif args.command == "preflight":

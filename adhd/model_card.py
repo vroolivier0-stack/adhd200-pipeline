@@ -1,23 +1,16 @@
 """Fiche du modèle (model card), produite automatiquement et écrite simplement.
 
 - À l'entraînement (Kaggle, publish) : fiche de base, jointe au paquet de la version.
-- En service (tâche automate) : fiche complète du champion, avec ses résultats sur les tests,
-  ses biais, ses temps de réponse. Visible au tableau de bord (onglet Modèles).
+- En service (tâche automate) : fiche complète du champion, avec ses temps de réponse.
+  Visible au tableau de bord (onglet Modèles).
 """
-
-GROUPS = {
-    "test_internal": "Test interne",
-    "test_external": "Test externe (NeuroIMAGE)",
-    "controls_external": "Témoins externes (WashU)",
-}
-MEASURES = {"specificity": "spécificité (témoins bien reconnus)", "sensitivity": "sensibilité (TDAH bien reconnus)"}
 
 
 def _number(value, digits=3):
     return "—" if value is None else f"{value:.{digits}f}".replace(".", ",")
 
 
-def render(manifest, holdout=None, risks=None, benchmark=None):
+def render(manifest, benchmark=None):
     """Fiche en Markdown. Fonction pure : testable, utilisable partout."""
     v = manifest.get("validation") or {}
     lines = [
@@ -44,28 +37,7 @@ def render(manifest, holdout=None, risks=None, benchmark=None):
         "| --- | --- | --- | --- |",
         f"| {_number(v.get('roc_auc'))} | {_number(v.get('sensitivity'))} | {_number(v.get('specificity'))} | {_number(v.get('balanced_accuracy'))} |",
     ]
-    if holdout:
-        lines += [
-            "",
-            "## Tests réservés (jamais utilisés pour choisir)",
-            "",
-            "| Groupe | Patients | AUC | Sensibilité | Spécificité |",
-            "| --- | --- | --- | --- | --- |",
-        ]
-        for name, metrics in holdout.get("groups", {}).items():
-            g = metrics.get("global", {})
-            lines.append(
-                f"| {GROUPS.get(name, name)} | {g.get('sample_count', '—')} | {_number(g.get('roc_auc'))} | "
-                f"{_number(g.get('sensitivity'))} | {_number(g.get('specificity'))} |"
-            )
     lines += ["", "## Limites et risques", ""]
-    findings = (risks or {}).get("bias_findings") or []
-    lines += [
-        f"- Biais à {f['site']} : {MEASURES.get(f['measure'], f['measure'])} "
-        f"= {_number(f['value'])} "
-        f"(minimum {_number(f['minimum'], 2)}, {f['patients']} patients)."
-        for f in findings
-    ]
     lines += [
         "- Peu d'images pour un réseau 3D ; résultats très variables selon l'hôpital.",
         "- Scores non calibrés : 0,9 ne veut pas dire 90 % de chances.",

@@ -21,7 +21,7 @@ Aucune étape n'attend une décision humaine ; chaque étape a ses garde-fous.
 2. **Réentraînement** : dès 20 nouveaux patients diagnostiqués, le paquet part sur Kaggle (contrôle RGPD par le code, quota GPU et budget vérifiés).
 3. **Choix** : une règle retient la meilleure AUC de validation et pose l'étiquette MLflow `challenger`.
 4. **Mise en service** : canary (10 %, sécurité) puis A/B testing (50 / 50, qualité), promotion ou retour arrière automatiques.
-5. **Surveillance** : dérive et performance toutes les 5 minutes, rapport Evidently chaque jour, biais par hôpital, fiche du modèle et coûts tenus à jour.
+5. **Surveillance** : dérive et performance toutes les 5 minutes, rapport Evidently chaque jour, fiche du modèle et coûts tenus à jour.
 
 ![Schéma d'architecture : la vie du modèle](docs/schema_architecture_bloc4.png)
 
@@ -71,7 +71,7 @@ Deux services extérieurs complètent l'ensemble : **Kaggle** pour l'entraîneme
 | `adhd/registry_deployment.py` | Lien entre le registre de modèles et le modèle servi |
 | `configs/` | Réglages : recette, rôles des hôpitaux, entraînement, seuils et tarifs |
 | `compose.yaml`, `Dockerfile` | L'installation complète |
-| `tests/` | 46 tests automatiques, porte qualité, relecture automatique des pull requests |
+| `tests/` | 45 tests automatiques, porte qualité, relecture automatique des pull requests |
 | `.github/` | Tests puis déploiement continu ; relecture automatique ; CODEOWNERS ; règles de `main` ; veille Dependabot |
 | `docs/` | Documentation détaillée |
 
@@ -125,7 +125,7 @@ docker compose exec worker touch /data/raw/essai.txt
 - Quarantaine avec motif, sans blocage des autres images.
 - Deux relances automatiques par tâche, à 30 secondes d'intervalle.
 - Aucun doublon : un fichier déjà reçu est reconnu par son empreinte.
-- 46 tests automatiques et une porte qualité (secrets, données patient, dépendances), à chaque envoi du code ; déploiement seulement s'ils passent.
+- 45 tests automatiques et une porte qualité (secrets, données patient, dépendances), à chaque envoi du code ; déploiement seulement s'ils passent.
 
 ## Modèles
 
@@ -138,7 +138,7 @@ Deux architectures ont été comparées, chacune avec deux réglages : quatre en
 
 Un modèle qui répond toujours la même chose est refusé. Un nouveau challenger passe automatiquement par un canary (10 %) puis un A/B testing (50 / 50) avant promotion ou retour arrière.
 
-Le champion a ensuite été noté une seule fois sur les images jamais vues. Ces jeux de test n'ont servi à aucun choix.
+Au bloc 3, le champion a ensuite été noté une seule fois sur les images jamais vues. Ces jeux de test n'ont servi à aucun choix. Au bloc 4, cette évaluation n'est plus refaite automatiquement : un nouveau scanner est repéré par la surveillance de dérive, et le modèle se réentraîne dès que des patients diagnostiqués arrivent.
 
 | Groupe | Images | AUC | Sensibilité | Spécificité |
 | --- | --- | --- | --- | --- |

@@ -106,7 +106,7 @@ L'installateur construit une **nouvelle image Docker CPU**, contrôle les tests 
 
 Référence initiale : SimpleCNN3D 73 097 paramètres et ResNet3D compact 227 401, base 8, GroupNorm, dropout 0,20 ; AdamW avec biais/normalisation sans decay, taux 0,001 et 0,0003, BCE pondérée train uniquement (`336/227≈1,4802`), batch 2 avec accumulation 4, clip 1, précision adaptée au GPU, scheduler et arrêt sur ROC-AUC validation, maximum 40 époques. L'accumulation utilise le nombre réel d'images du dernier groupe incomplet.
 
-Ces valeurs ne sont pas des paramètres déjà optimisés. La campagne est arrêtée à quatre essais ; les confirmations multi-graines ne sont pas réalisées à ce stade. La décision et ses limites sont documentées ci-dessous. Les tests finaux ne servent jamais à choisir le modèle, le seuil ou le protocole. La commande `holdout` mesure les groupes réservés après gel des choix.
+Ces valeurs ne sont pas des paramètres déjà optimisés. La campagne est arrêtée à quatre essais ; les confirmations multi-graines ne sont pas réalisées à ce stade. La décision et ses limites sont documentées ci-dessous. Les tests finaux ne servent jamais à choisir le modèle, le seuil ou le protocole. La commande `holdout` a mesuré une fois les groupes réservés, après gel des choix (bloc 3) ; elle est retirée au bloc 4, avec l'évaluation automatique de chaque champion.
 
 ROC-AUC, average precision, matrice de confusion, balanced accuracy, sensibilité, spécificité, F1 et Brier sont disponibles globalement et par centre. Une métrique impossible est `None`, jamais inventée. Une règle toujours témoin atteint environ 59,66 % d'accuracy sur la validation, mais 50 % de balanced accuracy et zéro sensibilité. Les scores pondérés ne sont pas automatiquement calibrés.
 

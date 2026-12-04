@@ -71,7 +71,7 @@ Deux services extérieurs complètent l'ensemble : **Kaggle** pour l'entraîneme
 | `adhd/registry_deployment.py` | Lien entre le registre de modèles et le modèle servi |
 | `configs/` | Réglages : recette, rôles des hôpitaux, entraînement, seuils et tarifs |
 | `compose.yaml`, `Dockerfile` | L'installation complète |
-| `tests/` | 45 tests automatiques, porte qualité, relecture automatique des pull requests |
+| `tests/` | 48 tests automatiques, porte qualité, relecture automatique des pull requests |
 | `.github/` | Tests puis déploiement continu ; relecture automatique ; CODEOWNERS ; règles de `main` ; veille Dependabot |
 | `docs/` | Documentation détaillée |
 
@@ -125,7 +125,7 @@ docker compose exec worker touch /data/raw/essai.txt
 - Quarantaine avec motif, sans blocage des autres images.
 - Deux relances automatiques par tâche, à 30 secondes d'intervalle.
 - Aucun doublon : un fichier déjà reçu est reconnu par son empreinte.
-- 45 tests automatiques et une porte qualité (secrets, données patient, dépendances), à chaque envoi du code ; déploiement seulement s'ils passent.
+- 48 tests automatiques et une porte qualité (secrets, données patient, dépendances), à chaque envoi du code ; déploiement seulement s'ils passent.
 
 ## Modèles
 

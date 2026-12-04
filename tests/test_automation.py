@@ -209,6 +209,14 @@ class AutomationTests(unittest.TestCase):
         self.assertIn("finalize_campaign", source)
         self.assertIn("SERVICE_CONFIG", source)
 
+    def test_data_recipe_code_is_frozen_for_trained_models(self):
+        # Le contrat des modèles déjà entraînés (v1 à v8) et du paquet Kaggle repose sur cette empreinte exacte.
+        from adhd.utils import fingerprint
+
+        self.assertEqual(
+            fingerprint(ROOT / "adhd/data.py"), "6df73ee3874c8a5c69e501fa9bf9968b5f34546329bbe8778c9b44987e4c4629"
+        )
+
     def test_kernel_refuses_a_package_other_than_the_one_sent(self):
         from adhd.cli import kernel
 

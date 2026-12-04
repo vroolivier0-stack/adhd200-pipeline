@@ -5,7 +5,7 @@
 | Rythme | Quoi | Comment |
 | --- | --- | --- |
 | Chaque semaine | Nouvelles versions des bibliothèques Python, des images Docker et des actions GitHub | Dependabot ouvre une pull request par mise à jour (`.github/dependabot.yml`) |
-| À chaque mise à jour proposée | Est-ce que ça casse quelque chose ? | La pull request passe la porte qualité et les 48 tests ; rien n'est fusionné sans tests verts |
+| À chaque mise à jour proposée | Est-ce que ça casse quelque chose ? | La pull request passe la porte qualité et les 49 tests ; rien n'est fusionné sans tests verts |
 | Chaque mois | Notes de version des outils clés (MLflow, Evidently, Airflow, MONAI, PyTorch) | Lecture, puis une ligne ajoutée au tableau ci-dessous |
 
 Règle d'adoption : **on n'adopte une nouveauté que si les tests passent et si le gain est mesuré**

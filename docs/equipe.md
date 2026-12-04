@@ -44,7 +44,7 @@ gh api -X PUT repos/vroolivier0-stack/adhd200-pipeline/branches/main/protection 
 suivi par Git (IRM, `.npz`, manifeste, clé, `.env`) ; un motif de jeton ou de clé dans le code ;
 une dépendance non figée ; l'absence de ces règles d'équipe. Ensuite **ruff** vérifie le style PEP 8
 (une instruction par ligne, imports en tête, aucun import ni variable inutile ; règles dans `pyproject.toml`)
-et le formatage du code. Puis les 48 tests automatiques
+et le formatage du code. Puis les 49 tests automatiques
 (dont 10 en base dans Docker) et le contrôle des DAG.
 
 ## Qui suit quoi en production

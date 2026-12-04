@@ -2,7 +2,9 @@
 [tool.ruff]
 line-length = 120
 target-version = "py312"
-extend-exclude = ["__pycache__"]
+# adhd/data.py est figé à l'octet près : son empreinte SHA-256 fait partie du contrat de chaque modèle
+# entraîné et de chaque paquet Kaggle (service.load, cli.campaign). Le reformater invaliderait tous les modèles.
+extend-exclude = ["__pycache__", "adhd/data.py"]
 
 [tool.ruff.lint]
 select = ["E", "W", "F"]

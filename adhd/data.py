@@ -7,14 +7,8 @@ Elle ne réalise ni extraction du cerveau ni anonymisation du visage.
 import numpy as np
 import torch
 from monai.transforms import (
-    LoadImage,
-    EnsureChannelFirst,
-    Orientation,
-    Spacing,
-    CropForeground,
-    ScaleIntensityRange,
-    Resize,
-    SpatialPad,
+    LoadImage, EnsureChannelFirst, Orientation, Spacing,
+    CropForeground, ScaleIntensityRange, Resize, SpatialPad,
 )
 
 
@@ -22,17 +16,11 @@ def prepare_image(path, config, with_preview=False):
     """Retourner les valeurs, leur position spatiale et les mesures."""
 
     import nibabel as nib
-
     native = nib.load(str(path))
-    if (
-        len(native.shape) != 3
-        or np.prod(native.shape) > 100_000_000
-        or native.header.get_xyzt_units()[0] != "mm"
-        or not np.isfinite(native.affine).all()
-    ):
+    if len(native.shape) != 3 or np.prod(native.shape) > 100_000_000 or native.header.get_xyzt_units()[0] != "mm" or not np.isfinite(native.affine).all():
         raise ValueError("Volume 3D en millimètres requis")
-    extent = (np.asarray(native.shape) - 1) * np.linalg.norm(native.affine[:3, :3], axis=0)
-    if np.max(extent) > 500 or abs(np.linalg.det(native.affine[:3, :3])) < 1e-8:
+    extent = (np.asarray(native.shape)-1)*np.linalg.norm(native.affine[:3,:3],axis=0)
+    if np.max(extent)>500 or abs(np.linalg.det(native.affine[:3,:3]))<1e-8:
         raise ValueError("Géométrie atypique à revoir")
     recipe = config["preprocessing"]
     edge = recipe["output_edge"]
@@ -40,8 +28,7 @@ def prepare_image(path, config, with_preview=False):
     spacing = recipe["intermediate_spacing_mm"]
 
     if (
-        not isinstance(edge, int)
-        or edge < 2
+        not isinstance(edge, int) or edge < 2
         or len(percentiles) != 2
         or not 0 <= percentiles[0] < percentiles[1] <= 100
         or len(spacing) != 3
@@ -59,11 +46,12 @@ def prepare_image(path, config, with_preview=False):
     image = Orientation(axcodes="RAS", labels=(("L", "R"), ("P", "A"), ("I", "S")))(image)
     canonical_shape = list(image.shape[1:])
 
-    preview_before = image.detach().cpu().numpy()[0].copy() if with_preview else None
+    preview_before = (
+        image.detach().cpu().numpy()[0].copy() if with_preview else None
+    )
 
     image = Spacing(
-        pixdim=tuple(spacing),
-        mode="bilinear",
+        pixdim=tuple(spacing), mode="bilinear",
     )(image)
     spaced_shape = list(image.shape[1:])
 
@@ -84,27 +72,20 @@ def prepare_image(path, config, with_preview=False):
 
     background = image == 0
     image = ScaleIntensityRange(
-        a_min=float(low),
-        a_max=float(high),
-        b_min=0,
-        b_max=1,
-        clip=True,
+        a_min=float(low), a_max=float(high),
+        b_min=0, b_max=1, clip=True,
     )(image)
     image[background] = 0
 
     nominal_resize_factor = edge / max(cropped_shape)
     image = Resize(
-        spatial_size=edge,
-        size_mode="longest",
-        mode="trilinear",
-        align_corners=False,
-        anti_aliasing=True,
+        spatial_size=edge, size_mode="longest",
+        mode="trilinear", align_corners=False, anti_aliasing=True,
     )(image)
     resized_shape = list(image.shape[1:])
 
     image = SpatialPad(
-        spatial_size=(edge, edge, edge),
-        mode="constant",
+        spatial_size=(edge, edge, edge), mode="constant",
     )(image)
 
     array = image.detach().cpu().numpy()[0].astype(np.float32)
@@ -131,12 +112,18 @@ def prepare_image(path, config, with_preview=False):
             "cropped_shape": cropped_shape,
             "resized_shape": resized_shape,
             "final_shape": list(array.shape),
-            "crop_removed_fraction": float(1 - np.prod(cropped_shape) / np.prod(spaced_shape)),
-            "nonzero_fraction_after_crop": float(nonzero.size / values.size),
+            "crop_removed_fraction": float(
+                1 - np.prod(cropped_shape) / np.prod(spaced_shape)
+            ),
+            "nonzero_fraction_after_crop": float(
+                nonzero.size / values.size
+            ),
             "nominal_resize_factor": float(nominal_resize_factor),
             "intensity_lower_bound": float(low),
             "intensity_upper_bound": float(high),
-            "final_spacing_mm": np.linalg.norm(affine[:3, :3], axis=0).tolist(),
+            "final_spacing_mm": np.linalg.norm(
+                affine[:3, :3], axis=0
+            ).tolist(),
             "final_minimum": float(array.min()),
             "final_maximum": float(array.max()),
         },

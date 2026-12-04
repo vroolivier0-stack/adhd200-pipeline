@@ -1,11 +1,10 @@
 """Cycle de vie automatique des modèles (bloc 4).
 
 Lancé toutes les cinq minutes par la tâche Airflow `automate` (DAG adhd_monitoring) :
-- aucun champion au registre : le premier entraînement part seul sur Kaggle ;
+- installation neuve, sans champion au registre : un premier entraînement est demandé ;
 - un entraînement se termine : il est repéré (nouvelle version au registre) ;
 - les étiquettes MLflow changent : la nouvelle version est déployée seule ;
-- un nouveau champion est servi : son évaluation sur les tests est produite (rapport,
-  jamais utilisé pour choisir).
+- un nouveau champion est servi : ses cartes de sensibilité et sa fiche sont produites.
 Le réentraînement est demandé par monitor() (flow.py) via request_training().
 Aucune étape n'attend une décision humaine ; chaque étape a ses garde-fous.
 """

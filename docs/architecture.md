@@ -26,7 +26,7 @@ Les IRM restent sur la machine. Seul un paquet pseudonymisé, contrôlé par le 
 | Push sur `main` | Porte qualité, tests, déploiement sur la machine, puis version étiquetée (GitHub Releases, notes automatiques) | `.github/workflows/pipeline.yml` |
 | Pull request | Tests + relecture automatique (robot) ; jamais de déploiement | `.github/workflows/review.yml` |
 | Toutes les 5 min | Arrivées : collecte → préparation → prédiction | `dags/pipeline.py` (`adhd_arrivals`) |
-| Toutes les 5 min | `automate` : premier entraînement, fin d'entraînement, déploiement des étiquettes, canary → A/B → décision, tests et biais, fiche du modèle, mesures | `adhd/automation.py` |
+| Toutes les 5 min | `automate` : premier entraînement, fin d'entraînement, déploiement des étiquettes, canary → A/B → décision, cartes de sensibilité, fiche du modèle, mesures | `adhd/automation.py` |
 | Toutes les 5 min | `monitor` : dérive, performance ; dès 20 nouveaux patients diagnostiqués, réentraînement | `adhd/flow.py` |
 | Une fois par jour | Rapport Evidently ; rapport de coûts | `adhd/drift_report.py`, `adhd/costs.py` |
 | Chaque semaine | Veille : pull requests de mise à jour des outils (Dependabot), testées comme le reste | `.github/dependabot.yml` |

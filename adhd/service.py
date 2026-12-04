@@ -301,22 +301,15 @@ def model_card():
 
 @app.get("/explanations", dependencies=[Depends(reader)])
 def explanations():
-    """Explications produites automatiquement pour le champion actuel, et constats de risques."""
+    """Explications produites automatiquement pour le champion actuel."""
     champion = state().get("champion")
     if not champion:
         raise HTTPException(404, "Aucun champion")
-    folder = root() / "reports/compact"
-
-    def optional(path):
-        try:
-            return read(path)
-        except (OSError, ValueError):
-            return None
-
-    return {
-        "explanations": optional(folder / "explanations" / (champion[:16] + ".json")),
-        "risks": optional(folder / ("risks_" + champion[:16] + ".json")),
-    }
+    path = root() / "reports/compact/explanations" / (champion[:16] + ".json")
+    try:
+        return {"explanations": read(path)}
+    except (OSError, ValueError):
+        return {"explanations": None}
 
 
 @app.post("/jobs", dependencies=[Depends(admin)])

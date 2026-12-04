@@ -9,11 +9,8 @@ ab_fraction: 0.50
 ab_minimum_labeled_each_class: 3   # patients diagnostiqués par groupe et par classe avant de comparer
 ab_maximum_hours: 24               # sans assez de diagnostics : repli sur l'AUC de validation
 
-# Explicabilité et risques (ligne 6) : contrôles automatiques pour chaque champion.
+# Explicabilité : garde-fou « hors distribution » sur chaque score.
 ood_z_threshold: 4                 # au-delà : score marqué « hors distribution » (image trop différente de l'entraînement)
-bias_minimum_specificity: 0.50     # par hôpital : en dessous, trop de fausses alertes → alerte « biais »
-bias_minimum_sensitivity: 0.50     # par hôpital : en dessous, trop de cas manqués → alerte « biais »
-bias_minimum_patients: 10          # pas de conclusion sur un hôpital avec moins de patients
 maximum_error_fraction: 0.05
 maximum_p95_seconds: 10
 minimum_monitoring_subjects: 20
@@ -30,10 +27,6 @@ maximum_trainings_per_week: 2      # plafond (quota GPU Kaggle gratuit)
 training_timeout_hours: 12         # au-delà : entraînement considéré en échec, alerte
 retraining_reserve_size: 40        # nouveaux patients diagnostiqués, pris dans le test interne (24 témoins, 16 ADHD)
 training_package: export_kaggle/kaggle_20261005T203927Z_b2f6a09d   # paquet revu au bloc 3 (phase F)
-# Évaluation automatique d'un nouveau champion sur les tests (rapport seulement). Laissés vides :
-# le rapport de préparation des tests (bloc 3) et son dossier de volumes sont retrouvés automatiquement.
-holdout_report: null
-holdout_processed_root: null
 
 # --- Coûts : HYPOTHÈSES de tarif, à ajuster. Les durées, elles, sont mesurées par le pipeline.
 costs:

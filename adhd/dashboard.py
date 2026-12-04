@@ -26,11 +26,11 @@ ALERTS = {
     "training_submission_failed": "envoi de l’entraînement vers Kaggle en échec",
     "training_timeout": "entraînement Kaggle trop long : considéré en échec",
     "automatic_deploy_refused": "nouvelle version du registre refusée au déploiement : modèle servi conservé",
-    "holdout_inputs_missing": "évaluation sur les tests impossible : rapport des tests introuvable",
+    "holdout_inputs_missing": "évaluation sur les tests (étape retirée depuis)",
     "evidently_drift": "rapport Evidently du jour : dérive des images reçues",
     "deployment_strategy_failed": "canary / A/B testing : étape automatique en échec",
     "budget_limit": "entraînement non lancé : quota GPU de la semaine ou budget du mois atteint",
-    "bias_risk": "biais : le champion se trompe nettement plus dans un hôpital (voir onglet Explication)",
+    "bias_risk": "biais par hôpital sur les tests (étape retirée depuis)",
 }
 STAGES = {
     "requested": "demandé",
@@ -554,38 +554,11 @@ with explanation:
         automatic = http("/explanations")
     except Exception:
         automatic = {}
-    risks = (automatic or {}).get("risks")
-    st.subheader("Risques du champion (contrôlés automatiquement)")
-    if risks:
-        if risks["bias_findings"]:
-            st.dataframe(
-                pd.DataFrame(
-                    [
-                        {
-                            "Groupe de test": f["group"],
-                            "Hôpital": f["site"],
-                            "Mesure": {
-                                "specificity": "spécificité (témoins bien reconnus)",
-                                "sensitivity": "sensibilité (ADHD bien reconnus)",
-                            }[f["measure"]],
-                            "Valeur": f["value"],
-                            "Minimum": f["minimum"],
-                            "Patients": f["patients"],
-                        }
-                        for f in risks["bias_findings"]
-                    ]
-                ),
-                hide_index=True,
-            )
-        else:
-            ok("Aucun biais marqué par hôpital sur les tests réservés.")
-        st.caption(
-            f"Garde-fou : {risks['out_of_distribution_guard']}. Hallucinations : {risks['hallucinations']}. Usage : {risks['usage']}."
-        )
-    else:
-        st.info(
-            "Fiche de risques en attente : elle est produite seule pour chaque champion (tests réservés, biais par hôpital)."
-        )
+    st.caption(
+        "Garde-fous : un score est marqué « hors distribution » si l’image s’écarte trop de l’entraînement ; "
+        "pas d’hallucination au sens d’un LLM (le modèle classe, il ne génère pas de texte) ; "
+        "usage : aide à la recherche, pas un diagnostic."
+    )
     stored = ((automatic or {}).get("explanations") or {}).get("items") or []
     if stored:
         st.subheader("Explication automatique du champion")

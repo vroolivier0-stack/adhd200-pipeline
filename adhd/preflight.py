@@ -90,11 +90,6 @@ def run():
         assert s.get("champion"), "aucun modèle servi"
         return "base joignable ; un champion est servi" + (" ; challenger en essai" if s.get("challenger") else "")
 
-    def holdout_inputs():
-        found = automation.find_holdout_inputs()
-        assert found, "rapport de préparation des tests introuvable"
-        return "rapport des tests retrouvé : " + found[0].name
-
     def disk():
         free = shutil.disk_usage(root()).free / 2**30
         assert free >= 8, f"seulement {free:.1f} Gio libres"
@@ -111,7 +106,6 @@ def run():
             ("registre MLflow", registry),
             ("réserve de patients", reserve),
             ("base et modèle servi", database),
-            ("tests réservés", holdout_inputs),
             ("espace disque", disk),
         )
     ]

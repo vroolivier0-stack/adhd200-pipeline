@@ -293,35 +293,7 @@ def budget_decision(spend, rates):
     return "ok"
 
 
-# ---------- Explicabilité et risques ----------
-
-
-def bias_check(groups, policy):
-    """Biais : repérer les hôpitaux où le modèle se trompe nettement plus (tests réservés).
-
-    groups : {'test_internal': grouped_metrics, ...}. Retourne les constats (vide = rien à signaler).
-    """
-    findings = []
-    checks = (
-        ("specificity", "control_count", policy["bias_minimum_specificity"]),
-        ("sensitivity", "adhd_count", policy["bias_minimum_sensitivity"]),
-    )
-    for group, metrics in groups.items():
-        for site, values in metrics.get("by_site", {}).items():
-            for name, count, minimum in checks:
-                value = values.get(name)
-                if values.get(count, 0) >= policy["bias_minimum_patients"] and value is not None and value < minimum:
-                    findings.append(
-                        {
-                            "group": group,
-                            "site": site,
-                            "measure": name,
-                            "value": round(value, 3),
-                            "minimum": minimum,
-                            "patients": values[count],
-                        }
-                    )
-    return findings
+# ---------- Hors distribution ----------
 
 
 def out_of_distribution(features, reference, threshold):

@@ -1,6 +1,6 @@
 numpy==2.2.6
 pandas==2.2.3
-scipy==1.15.3
+scipy==1.18.1
 PyYAML==6.0.2
 nibabel==5.3.2
 monai==1.5.2

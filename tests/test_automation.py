@@ -217,6 +217,19 @@ class AutomationTests(unittest.TestCase):
             fingerprint(ROOT / "adhd/data.py"), "6df73ee3874c8a5c69e501fa9bf9968b5f34546329bbe8778c9b44987e4c4629"
         )
 
+    def test_patients_count_as_learned_only_if_a_version_used_their_package(self):
+        history = [
+            {"stage": "requested", "reason": "retraining", "identifier": "lot21", "subjects": 21},
+            {"stage": "submitted", "identifier": "lot21", "package_csv_sha256": "paquet703"},
+        ]
+        # 1er décembre : les versions portent l'empreinte de l'ancien paquet → les 21 patients ne sont pas appris.
+        self.assertEqual(rules.learned_subjects(history, {"ancien682"}), 0)
+        self.assertTrue(rules.retraining_due(40, 0, {"minimum_new_training_subjects": 20}))
+        # Réentraînement réussi sur le paquet envoyé → les 21 patients comptent comme appris.
+        self.assertEqual(rules.learned_subjects(history, {"ancien682", "paquet703"}), 21)
+        # Registre illisible → ancien comptage, pour ne jamais relancer à tort.
+        self.assertEqual(rules.learned_subjects(history, None), 21)
+
     def test_kernel_refuses_a_package_other_than_the_one_sent(self):
         from adhd.cli import kernel
 

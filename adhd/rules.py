@@ -142,6 +142,19 @@ def compare_packages(base_rows, base_info, new_rows, new_info):
     return sorted(set(problems))
 
 
+def learned_subjects(history, trained_hashes):
+    """Nombre de patients diagnostiqués déjà appris par un réentraînement réussi.
+
+    Une demande ne compte que si une version du registre a été entraînée sur le paquet envoyé
+    (même empreinte du dataset.csv). Registre illisible (None) : ancien comptage, par prudence."""
+    requests = [h for h in history if h.get("stage") == "requested" and h.get("reason") == "retraining"]
+    if trained_hashes is None:
+        return max((h.get("subjects", 0) for h in requests), default=0)
+    sent = {h.get("identifier"): h.get("package_csv_sha256") for h in history if h.get("stage") == "submitted"}
+    learned = [h.get("subjects", 0) for h in requests if sent.get(h.get("identifier")) in trained_hashes]
+    return max(learned, default=0)
+
+
 def trained_on_sent_package(history, trained_on):
     """Le challenger a-t-il été entraîné sur le dernier paquet envoyé à Kaggle ? (empreinte du dataset.csv)"""
     sent = [

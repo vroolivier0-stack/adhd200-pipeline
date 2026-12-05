@@ -245,3 +245,7 @@ Le reformatage PEP 8 du 1er décembre (ruff) avait modifié les octets de `adhd/
 ## Compteur des patients appris — 5 décembre 2026
 
 Le compteur de réentraînement considérait les 21 patients du 1er décembre comme appris, alors que ce réentraînement avait utilisé l'ancien paquet : avec les 19 patients suivants, il ne voyait que 19 nouveaux patients, sous le seuil de 20. Désormais, une demande ne compte que si une version du registre MLflow a été entraînée sur le paquet envoyé (même empreinte du `dataset.csv`) ; si le registre est illisible, l'ancien comptage est conservé, pour ne jamais relancer à tort. L'attente du dataset Kaggle passe à 90 minutes au plus.
+
+## Relance automatique du notebook Kaggle — 5 décembre 2026
+
+Le réentraînement automatique du 5 décembre (40 patients, paquet de 722 images, version 3 du dataset) a été arrêté par le garde-fou du notebook : Kaggle lui a servi la version précédente du dataset (703 images), alors que la nouvelle était annoncée prête. Aucun modèle n'a été entraîné sur de mauvaises données. `automate` relance désormais seul le notebook arrêté en erreur, 15 minutes au moins après le dernier lancement et au plus 3 fois, sans renvoyer le dataset (réglages dans `configs/service.yaml`).

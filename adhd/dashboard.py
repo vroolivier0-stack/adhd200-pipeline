@@ -36,6 +36,7 @@ ALERTS = {
 STAGES = {
     "requested": "demandé",
     "submitted": "envoyé à Kaggle",
+    "resubmitted": "notebook relancé (paquet pas encore servi)",
     "completed": "terminé : nouvelle version au registre",
     "timeout": "délai dépassé",
     "failed": "échec de l’envoi",

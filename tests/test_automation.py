@@ -230,6 +230,17 @@ class AutomationTests(unittest.TestCase):
         # Registre illisible → ancien comptage, pour ne jamais relancer à tort.
         self.assertEqual(rules.learned_subjects(history, None), 21)
 
+    def test_failed_kaggle_run_is_relaunched_after_delay_a_limited_number_of_times(self):
+        policy = {"kaggle_relaunch_delay_minutes": 15, "kaggle_max_relaunches": 3}
+        history = [{"stage": "submitted", "identifier": "lot40", "kernel": "o/k", "at": 0}]
+        self.assertFalse(rules.kaggle_retry_due(history, "lot40", 600, 'has status "error"', policy))  # trop tôt
+        self.assertTrue(rules.kaggle_retry_due(history, "lot40", 1000, 'has status "error"', policy))
+        self.assertFalse(rules.kaggle_retry_due(history, "lot40", 1000, 'has status "running"', policy))
+        history += [{"stage": "resubmitted", "identifier": "lot40", "at": 1000 + i} for i in range(3)]
+        self.assertFalse(rules.kaggle_retry_due(history, "lot40", 9000, 'has status "error"', policy))  # 3 relances
+        done = [history[0], {"stage": "completed", "identifier": "lot40", "at": 5}]
+        self.assertFalse(rules.kaggle_retry_due(done, "lot40", 9000, 'has status "error"', policy))
+
     def test_kernel_refuses_a_package_other_than_the_one_sent(self):
         from adhd.cli import kernel
 

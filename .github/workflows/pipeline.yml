@@ -8,7 +8,7 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with: {python-version: "3.12"}
       # Porte qualité : secrets, données patient, Python invalide, dépendances, règles d'équipe.
@@ -38,7 +38,7 @@ jobs:
     runs-on: [self-hosted, linux, adhd-wsl]
     environment: local-demo
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: python3 deploy.py install --target "$HOME/ADHD200_PIPELINE" --data "$HOME/ADHD200_DATA"
   release:
     needs: deploy

@@ -331,6 +331,43 @@ def push_to_kaggle(folder, identifier):
     return kernel_id
 
 
+def relaunch_failed_kaggle_run(history):
+    """Notebook arrêté en erreur (paquet pas encore servi par Kaggle) : relance seule, sans renvoyer le dataset."""
+    submitted = [h for h in history if h.get("stage") == "submitted" and h.get("kernel")]
+    if not submitted:
+        return None
+    last = submitted[-1]
+    identifier, kernel_id = last["identifier"], last["kernel"]
+    folder = root() / "reference/compact/kernels" / identifier
+    if not (folder / "kernel.py").is_file():
+        return None
+    os.environ["KAGGLE_USERNAME"] = secret("KAGGLE_USERNAME")
+    os.environ["KAGGLE_KEY"] = secret("KAGGLE_KEY")
+    status = subprocess.run(
+        ["kaggle", "kernels", "status", kernel_id],
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=120,
+    ).stdout.decode()
+    if not rules.kaggle_retry_due(history, identifier, time.time(), status, settings()):
+        return None
+    subprocess.run(
+        ["kaggle", "kernels", "push", "-p", str(folder)],
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=600,
+    )
+    attempt = 1 + sum(h.get("stage") == "resubmitted" and h.get("identifier") == identifier for h in history)
+    event(
+        "training",
+        {"stage": "resubmitted", "identifier": identifier, "attempt": attempt},
+        "training_resubmitted_" + identifier + "_" + str(attempt),
+    )
+    return attempt
+
+
 def submit_training(payload):
     """Tâche du worker : préparer, contrôler, envoyer. Durée longue (envoi du paquet)."""
     identifier = payload["identifier"]
@@ -516,6 +553,12 @@ def tick():
         )
         if stage == "timeout":
             event("alert", {"code": "training_timeout", "identifier": identifier})
+    try:
+        relaunched = relaunch_failed_kaggle_run(history)
+        if relaunched:
+            report["kaggle_relaunch"] = relaunched
+    except Exception as error:
+        report["kaggle_relaunch_error"] = type(error).__name__
     if wanted["champion"] is None:
         report.update(status="no_champion", initial_training=request_training("initial"))
     else:

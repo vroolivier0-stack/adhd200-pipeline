@@ -179,6 +179,21 @@ def training_progress(history, latest_registry_version, now, policy):
     return updates
 
 
+def kaggle_retry_due(history, identifier, now, status, policy):
+    """Relancer le notebook Kaggle ? Oui s'il s'est arrêté en erreur (par exemple sur le garde-fou du paquet :
+    Kaggle peut encore servir l'ancienne version du dataset), après un délai, et un nombre limité de fois."""
+    if "error" not in (status or "").lower():
+        return False
+    if any(h.get("identifier") == identifier and h.get("stage") in ("completed", "timeout") for h in history):
+        return False
+    pushes = [
+        h for h in history if h.get("identifier") == identifier and h.get("stage") in ("submitted", "resubmitted")
+    ]
+    if not pushes or sum(h.get("stage") == "resubmitted" for h in pushes) >= policy["kaggle_max_relaunches"]:
+        return False
+    return now - max(h["at"] for h in pushes) >= policy["kaggle_relaunch_delay_minutes"] * 60
+
+
 def latency_summary(durations, images_per_call):
     """Temps par image (médiane et 95e centile) à partir des durées d'appels mesurées."""
     import numpy as np

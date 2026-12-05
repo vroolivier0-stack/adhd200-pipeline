@@ -13,7 +13,7 @@ et personne pour s'occuper du modèle au quotidien.
 | --- | --- | --- | --- |
 | 1 | Recevoir et traiter les IRM des hôpitaux sans intervention | Pipeline par lots toutes les 5 min (Airflow) : collecte, préparation, score | Bloc 3, `dags/pipeline.py` |
 | 2 | Servir le modèle par une API | API REST (FastAPI, Docker), par lots ou à la demande | `docs/api.md` |
-| 3 | Mettre en service chaque changement de code sans risque | CI/CD : porte qualité, 49 tests, puis déploiement automatique | `.github/workflows/pipeline.yml` |
+| 3 | Mettre en service chaque changement de code sans risque | CI/CD : porte qualité, 50 tests, puis déploiement automatique | `.github/workflows/pipeline.yml` |
 | 4 | Garder le modèle à jour quand de nouvelles données arrivent | Réentraînement automatique : dès 20 nouveaux patients diagnostiqués, ou 10 en cas de dérive / baisse de performance | `adhd/flow.py`, `adhd/automation.py` |
 | 5 | Remplacer un modèle sans risque, et pouvoir revenir en arrière | Choix par règle, canary 10 %, A/B testing 50 / 50, promotion ou retour arrière automatiques ; versions MLflow | `adhd/rules.py`, MLflow |
 | 6 | Être alerté si le modèle se dégrade | Dérive, performance (AUC), temps de réponse ; Evidently chaque jour ; alertes | Tableau de bord |

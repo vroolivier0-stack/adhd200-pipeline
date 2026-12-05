@@ -136,13 +136,22 @@ def request_training(reason, snapshot=None, subjects=0):
     return {"requested": True, "identifier": identifier, "job": job}
 
 
+def trained_package_hashes():
+    """Empreintes des paquets sur lesquels les versions du registre ont réellement été entraînées."""
+    from .registry_deployment import NAME, client
+
+    c = client()
+    return {c.get_run(v.run_id).data.params.get("data_csv_sha256") for v in c.search_model_versions(f"name='{NAME}'")}
+
+
 def last_requested_subjects():
-    values = [
-        h.get("subjects", 0)
-        for h in training_history()
-        if h.get("stage") == "requested" and h.get("reason") == "retraining"
-    ]
-    return max(values, default=0)
+    """Patients déjà appris : une demande ne compte que si une version a été entraînée sur son paquet."""
+    history = training_history()
+    try:
+        trained = trained_package_hashes()
+    except Exception:
+        trained = None  # registre illisible : ancien comptage, pour ne jamais relancer à tort
+    return rules.learned_subjects(history, trained)
 
 
 # ---------- paquet de réentraînement et contrôle RGPD automatique ----------
@@ -265,7 +274,7 @@ def automatic_transfer_check(folder):
     return path
 
 
-def wait_dataset_ready(slug, attempts=60, pause=30):
+def wait_dataset_ready(slug, attempts=180, pause=30):
     """Attendre que Kaggle ait fini de préparer la nouvelle version du dataset avant de lancer le notebook."""
     for _ in range(attempts):
         status = subprocess.run(

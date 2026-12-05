@@ -241,3 +241,7 @@ Trois garde-fous ajoutés : attendre que le dataset Kaggle soit prêt avant de l
 ## Contrat de `data.py` rétabli — 4 décembre 2026
 
 Le reformatage PEP 8 du 1er décembre (ruff) avait modifié les octets de `adhd/data.py`. Or l'empreinte SHA-256 de ce fichier fait partie du contrat de chaque modèle entraîné (`service.load`) et de chaque paquet Kaggle (`cli.campaign`) : après le redémarrage des services, l'API refusait de recharger le champion (« Contrat de modèle invalide »), d'où les alertes « nouvelle version du registre refusée au déploiement ». Le fichier est restauré à l'identique, exclu du formatage automatique, et un test vérifie désormais son empreinte exacte.
+
+## Compteur des patients appris — 5 décembre 2026
+
+Le compteur de réentraînement considérait les 21 patients du 1er décembre comme appris, alors que ce réentraînement avait utilisé l'ancien paquet : avec les 19 patients suivants, il ne voyait que 19 nouveaux patients, sous le seuil de 20. Désormais, une demande ne compte que si une version du registre MLflow a été entraînée sur le paquet envoyé (même empreinte du `dataset.csv`) ; si le registre est illisible, l'ancien comptage est conservé, pour ne jamais relancer à tort. L'attente du dataset Kaggle passe à 90 minutes au plus.
